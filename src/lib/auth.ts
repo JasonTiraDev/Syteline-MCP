@@ -3,6 +3,30 @@ let cachedToken: string | null = null;
 let tokenExpiry: number | null = null;
 
 /**
+ * Validate that a URL uses an allowed scheme (http or https only).
+ * Throws an error for disallowed schemes to prevent SSRF attacks.
+ * Emits a warning when plain HTTP is used instead of HTTPS.
+ */
+export function validateUrl(urlString: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    throw new Error(`Invalid URL: ${urlString}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(
+      `Disallowed URL scheme "${parsed.protocol}". Only http: and https: are permitted.`
+    );
+  }
+  if (parsed.protocol === 'http:') {
+    console.error(
+      'WARNING: Using plain HTTP for SyteLine API requests. Credentials may be exposed in transit. Use HTTPS in production.'
+    );
+  }
+}
+
+/**
  * Get or refresh SyteLine authentication token
  * This implements the SyteLine IDORequestService authentication pattern
  */
@@ -43,7 +67,7 @@ export async function getAuthToken(): Promise<string> {
 async function acquireSyteLineToken(): Promise<string | null> {
   const username = process.env.SYTELINE_USERNAME || process.env.USERNAME;
   const password = process.env.SYTELINE_PASSWORD || process.env.PASSWORD;
-  const config = process.env.SYTELINE_CONFIG || process.env.CONFIG_NAME || 'SL_PROD';
+  const config = process.env.DEFAULT_SITE || process.env.SYTELINE_CONFIG || process.env.CONFIG_NAME || 'Demo_DALS';
   const baseUrl = process.env.BASE_URL;
   
   if (!username || !password) {
@@ -61,6 +85,7 @@ async function acquireSyteLineToken(): Promise<string | null> {
   const tokenEndpoint = `${baseUrl}/token/${encodeURIComponent(config)}`;
   
   try {
+    validateUrl(tokenEndpoint);
     const response = await fetch(tokenEndpoint, {
       method: 'GET',
       headers: {
@@ -92,15 +117,15 @@ async function acquireSyteLineToken(): Promise<string | null> {
         throw new Error('JSON response missing Token field');
       }
     } catch (jsonError) {
-      // Fall back to plain text format (Coverage report format)
-      token = responseText.replace(/^\"|\"/g, '').trim();
+      // Fall back to plain text format — strip surrounding quotes
+      token = responseText.replace(/^"|"$/g, '').trim();
     }
     
     if (!token) {
       throw new Error('Invalid token received from SyteLine server');
     }
 
-    console.log('Successfully acquired SyteLine authentication token via IDORequestService');
+    console.error('Successfully acquired SyteLine authentication token via IDORequestService');
     return token;
   } catch (error) {
     console.error('Error acquiring SyteLine token:', error);
@@ -110,9 +135,10 @@ async function acquireSyteLineToken(): Promise<string | null> {
 
 /**
  * Make authenticated request to SyteLine IDORequestService API
- * Uses Bearer token authentication pattern expected by SyteLine
+ * Uses raw token in Authorization header (no Bearer prefix) as expected by SyteLine
  */
 export async function makeAuthenticatedRequest(url: string, options: RequestInit = {}): Promise<Response> {
+  validateUrl(url);
   const token = await getAuthToken();
   
   const headers: Record<string, string> = {
@@ -122,7 +148,7 @@ export async function makeAuthenticatedRequest(url: string, options: RequestInit
   };
   
   if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+    headers['Authorization'] = token;
   }
   
   const response = await fetch(url, {
@@ -132,14 +158,14 @@ export async function makeAuthenticatedRequest(url: string, options: RequestInit
   
   // If we get 401 Unauthorized, try to refresh token once
   if (response.status === 401 && cachedToken) {
-    console.log('SyteLine token expired, attempting to refresh...');
+    console.error('SyteLine token expired, attempting to refresh...');
     cachedToken = null;
     tokenExpiry = null;
     
     try {
       const newToken = await getAuthToken();
       if (newToken) {
-        headers['Authorization'] = `Bearer ${newToken}`;
+        headers['Authorization'] = newToken;
         return fetch(url, {
           ...options,
           headers
@@ -160,7 +186,7 @@ export async function makeAuthenticatedRequest(url: string, options: RequestInit
 export function setCachedToken(token: string, expirationMinutes: number = 20): void {
   cachedToken = token;
   tokenExpiry = Date.now() + (expirationMinutes * 60 * 1000);
-  console.log(`SyteLine token cached for ${expirationMinutes} minutes`);
+  console.error(`SyteLine token cached for ${expirationMinutes} minutes`);
 }
 
 /**
