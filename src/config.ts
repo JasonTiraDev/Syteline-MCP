@@ -21,6 +21,8 @@ export interface SytelineConfig {
   maxRecordCap: number;
   /** When true, tools that write to SyteLine are not registered at all. */
   readOnly: boolean;
+  /** When true, every write asks the user to approve it first (needs a client that supports elicitation). */
+  confirmWrites: boolean;
   requestTimeoutMs: number;
   maxDownloadBytes: number;
 }
@@ -74,6 +76,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig
     defaultRecordCap: Math.min(defaultRecordCap, maxRecordCap),
     maxRecordCap,
     readOnly: boolFromEnv(env, 'SYTELINE_READ_ONLY'),
+    confirmWrites: boolFromEnv(env, 'SYTELINE_CONFIRM_WRITES'),
     requestTimeoutMs: intFromEnv(env, 'SYTELINE_TIMEOUT_SECONDS', 60) * 1000,
     maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024
   };

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SytelineConfig } from '../config.js';
 import { log } from '../log.js';
 
@@ -10,6 +11,17 @@ export class SytelineError extends Error {
     super(message);
     this.name = 'SytelineError';
   }
+}
+
+/**
+ * The cancellation signal of the MCP request being handled. Tool handlers run inside
+ * `withRequestSignal`, so a client cancelling a call (or disconnecting) aborts the
+ * SyteLine request it started instead of leaving it running.
+ */
+const requestSignal = new AsyncLocalStorage<AbortSignal | undefined>();
+
+export function withRequestSignal<T>(signal: AbortSignal | undefined, fn: () => T): T {
+  return requestSignal.run(signal, fn);
 }
 
 type QueryValue = string | number | boolean | undefined | null;
@@ -138,15 +150,24 @@ export class SytelineClient {
       headers.Authorization = this.config.authScheme ? `${this.config.authScheme} ${token}` : token;
     }
 
+    // The token request is shared between calls, so only the caller's own requests follow its cancellation.
+    const cancel = options.anonymous ? undefined : requestSignal.getStore();
+    const timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
     let response: Response;
     try {
       response = await this.fetchImpl(url, {
         method: options.method ?? 'GET',
         headers,
         body,
-        signal: AbortSignal.timeout(this.config.requestTimeoutMs)
+        signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
       });
     } catch (error) {
+      if (cancel?.aborted) throw new SytelineError('The request was cancelled.');
+      if (timeout.aborted) {
+        throw new SytelineError(
+          `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). Narrow the request, for example with a filter or a smaller recordCap.`
+        );
+      }
       const reason = error instanceof Error ? error.message : String(error);
       throw new SytelineError(`Could not reach SyteLine at ${url.origin}: ${reason}`);
     }

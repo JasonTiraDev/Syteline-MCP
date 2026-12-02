@@ -1,11 +1,12 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { SytelineClient } from '../syteline/client.js';
+import { describeIdo } from '../syteline/ido.js';
 import { guarded, normalizeItems, ok } from './common.js';
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
-const idoName = z
+export const idoName = z
   .string()
   .min(1)
   .regex(/^[A-Za-z0-9_.]+$/, 'IDO names contain only letters, digits, underscore and dot')
@@ -112,32 +113,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
       }),
       annotations: READ_ONLY
     },
-    guarded('syteline_get_ido_info', async ({ ido }) => {
-      const info = await client.json<{
-        Properties?: Array<Record<string, unknown>>;
-        Keys?: string[];
-        SubCollections?: Array<Record<string, unknown>>;
-        PrimaryBaseTable?: string;
-      }>(`info/${encodeURIComponent(ido)}`);
-      const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
-      const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
-      const bool = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
-      return ok({
-        ido,
-        keys: info.Keys ?? [],
-        primaryBaseTable: str(info.PrimaryBaseTable),
-        properties: (info.Properties ?? []).map((p) => ({
-          name: String(p.Name),
-          dataType: str(p.DataType) ?? str(p.ClrTypeName),
-          length: num(p.Length),
-          decimals: num(p.DecimalPos),
-          required: bool(p.Required),
-          readOnly: bool(p.ReadOnly),
-          propertyClass: str(p.PropertyClass)
-        })),
-        subCollections: info.SubCollections ?? []
-      });
-    })
+    guarded('syteline_get_ido_info', async ({ ido }) => ok({ ...(await describeIdo(client, ido)) }))
   );
 
   server.registerTool(

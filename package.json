@@ -1,6 +1,6 @@
 {
   "name": "syteline-mcp-server",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Model Context Protocol server for SyteLine / CloudSuite Industrial (Mongoose IDO REST API)",
   "type": "module",
   "main": "dist/index.js",
@@ -31,7 +31,7 @@
     "typescript": "^7.0.2"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.3"
   },
   "author": "Jason Tira",
   "license": "MIT"

@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { SytelineClient } from '../syteline/client.js';
-import { fail, guarded, normalizeItems, ok } from './common.js';
+import { confirmWrite, fail, guarded, normalizeItems, ok } from './common.js';
 
 const WRITES = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
 
@@ -53,7 +53,13 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_update_collection', async ({ ido, changes, refresh }) => {
+    guarded('syteline_update_collection', async ({ ido, changes, refresh }, ctx) => {
+      const counts = (['insert', 'update', 'delete'] as const)
+        .map((action) => [action, changes.filter((c) => c.action === action).length] as const)
+        .filter(([, n]) => n > 0)
+        .map(([action, n]) => `${action} ${n} row${n === 1 ? '' : 's'}`);
+      const pending = confirmWrite(client.config.confirmWrites, ctx, `Allow SyteLine to ${counts.join(', ')} in ${ido}?`);
+      if (pending) return pending;
       const refreshAfterSave = refresh ?? true;
       const body = {
         IDOName: ido,
@@ -100,7 +106,13 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_invoke_method', async ({ ido, method, parameters }) => {
+    guarded('syteline_invoke_method', async ({ ido, method, parameters }, ctx) => {
+      const pending = confirmWrite(
+        client.config.confirmWrites,
+        ctx,
+        `Allow SyteLine to run the method ${ido}.${method}(${parameters.map((p) => JSON.stringify(p)).join(', ')})?`
+      );
+      if (pending) return pending;
       const result = await client.json<{ ReturnValue?: string; Parameters?: unknown[] }>(
         `invoke/${encodeURIComponent(ido)}`,
         { method: 'POST', query: { method }, json: parameters }
@@ -145,7 +157,9 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_fire_event', async ({ eventName, parameters }) => {
+    guarded('syteline_fire_event', async ({ eventName, parameters }, ctx) => {
+      const pending = confirmWrite(client.config.confirmWrites, ctx, `Allow SyteLine to fire the event ${eventName}?`);
+      if (pending) return pending;
       const result = await client.json<{ Parameters?: Array<{ Name: string; Value: unknown }> }>(
         `aes/${encodeURIComponent(eventName)}`,
         {

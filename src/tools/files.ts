@@ -2,7 +2,7 @@ import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { BinaryResult, SytelineClient } from '../syteline/client.js';
 import { formatBytes } from '../syteline/client.js';
-import { fail, fromBase64, guarded, ok, toBase64 } from './common.js';
+import { confirmWrite, fail, fromBase64, guarded, ok, toBase64 } from './common.js';
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 const UPLOAD = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false } as const;
@@ -155,8 +155,14 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: z.object({ uploaded: z.boolean(), name: z.string(), size: z.number() }),
       annotations: { ...UPLOAD, destructiveHint: false, idempotentHint: false }
     },
-    guarded('syteline_upload_document', async (args) => {
+    guarded('syteline_upload_document', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
+      const pending = confirmWrite(
+        client.config.confirmWrites,
+        ctx,
+        `Allow SyteLine to attach ${args.name}.${args.extension.replace(/^\./, '')} (${formatBytes(bytes.byteLength)}) to a ${args.ido} row?`
+      );
+      if (pending) return pending;
       await client.json(`docobj/${encodeURIComponent(args.ido)}`, {
         method: 'POST',
         query: { rowPointer: args.rowPointer, name: args.name, desc: args.description, ext: args.extension.replace(/^\./, '') },
@@ -180,8 +186,14 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: z.object({ uploaded: z.boolean(), size: z.number() }),
       annotations: UPLOAD
     },
-    guarded('syteline_upload_file', async (args) => {
+    guarded('syteline_upload_file', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
+      const pending = confirmWrite(
+        client.config.confirmWrites,
+        ctx,
+        `Allow SyteLine to replace ${args.ido}.${args.property} on a row with a ${formatBytes(bytes.byteLength)} file?`
+      );
+      if (pending) return pending;
       await client.json(`file/${encodeURIComponent(args.ido)}`, {
         method: 'POST',
         query: { property: args.property, itemId: args.itemId },

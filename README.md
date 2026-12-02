@@ -5,7 +5,8 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants query a
 - Built on the MCP TypeScript SDK v2. It speaks the stateless 2026-07-28 protocol and older (2025) clients.
 - Signs in on its own from environment variables. Credentials never pass through the model.
 - Read tools are marked read-only, so clients can auto-approve them. Write tools are marked destructive, so clients ask first.
-- Read-only mode (`SYTELINE_READ_ONLY=true`) removes every tool that writes.
+- Read-only mode (`SYTELINE_READ_ONLY=true`) removes every tool that writes. Confirm mode (`SYTELINE_CONFIRM_WRITES=true`) makes every write ask the user first.
+- Cancelling a tool call in the client stops the SyteLine request behind it.
 
 ## Tools
 
@@ -23,11 +24,22 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants query a
 | `syteline_upload_document` | Attach a document to a row | write |
 | `syteline_upload_file` | Replace a binary property | write |
 
-Results come back as structured content (with an output schema) and as JSON text. Errors come back as `isError` results with a message saying what to fix.
+Results come back as structured content (with an output schema) and as JSON text. Errors come back as `isError` results with a message saying what to fix. A method that returns a non-zero code is reported as an error with SyteLine's message.
+
+## Resources and prompts
+
+| Name | What it is |
+|---|---|
+| `syteline://ido/{ido}` | An IDO's properties, keys and sub-collections as JSON. IDO names complete as you type. |
+| `syteline://configurations` | The configuration in use and every configuration on the server |
+| `customer_order_review` prompt | Summarize a customer's open orders and lines. The customer number completes from SLCustomers. |
+| `item_snapshot` prompt | Setup, stock by warehouse, and open demand and supply for an item. The item completes from SLItems. |
+
+The prompts only read data. Resource results carry a 10-minute cache hint.
 
 ## Setup
 
-Requires Node.js 20 or later.
+Requires Node.js 20.3 or later.
 
 ```bash
 npm install
@@ -42,6 +54,7 @@ Configure with environment variables, either in a `.env` file (see [.env.example
 | `SYTELINE_CONFIG` | yes | `SL_PROD` | Mongoose configuration name |
 | `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | yes* | | *or `SYTELINE_TOKEN` |
 | `SYTELINE_READ_ONLY` | | `false` | `true` hides all write tools |
+| `SYTELINE_CONFIRM_WRITES` | | `false` | `true` asks the user to approve each write. Needs a client that supports elicitation; others get an error instead of the write |
 | `SYTELINE_DEFAULT_RECORD_CAP` | | `100` | rows per query when none is given |
 | `SYTELINE_MAX_RECORD_CAP` | | `1000` | upper limit per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | | `20` | token refresh interval |

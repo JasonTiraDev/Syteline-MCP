@@ -1,6 +1,8 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { setTimeout as delay } from 'node:timers/promises';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadConfig, type SytelineConfig } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { SytelineClient } from '../src/syteline/client.js';
@@ -32,7 +34,12 @@ function makeConfig(overrides: Partial<SytelineConfig> = {}): SytelineConfig {
   };
 }
 
-async function setup(responder: Responder, overrides: Partial<SytelineConfig> = {}) {
+async function setup(
+  responder: Responder,
+  overrides: Partial<SytelineConfig> = {},
+  answerElicitation?: (message: string) => { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, string | number | boolean | string[]> },
+  protocol?: string
+) {
   const calls: Call[] = [];
   const fetchMock: typeof fetch = async (input, init = {}) => {
     const url = new URL(String(input));
@@ -45,7 +52,7 @@ async function setup(responder: Responder, overrides: Partial<SytelineConfig> = 
         // keep raw text
       }
     }
-    const call = { url, method: init.method ?? 'GET', headers, body };
+    const call = { url, method: init.method ?? 'GET', headers, body, signal: init.signal ?? undefined };
     calls.push(call);
     if (url.pathname.endsWith('/token/SL_TEST')) return json({ Success: true, Token: 'b/TOKEN123' });
     return responder(call);
@@ -53,8 +60,23 @@ async function setup(responder: Responder, overrides: Partial<SytelineConfig> = 
   const config = makeConfig(overrides);
   const server = createServer(config, { client: new SytelineClient(config, fetchMock) });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await server.connect(serverTransport);
-  const client = new Client({ name: 'test', version: '1.0.0' });
+  if (protocol) {
+    // serveStdio picks the protocol era per connection, as in production.
+    const sytelineClient = new SytelineClient(config, fetchMock);
+    serveStdio(() => createServer(config, { client: sytelineClient }), { transport: serverTransport });
+  } else {
+    await server.connect(serverTransport);
+  }
+  const client = new Client(
+    { name: 'test', version: '1.0.0' },
+    {
+      ...(answerElicitation ? { capabilities: { elicitation: { form: {} } } } : {}),
+      ...(protocol ? { versionNegotiation: { mode: { pin: protocol } } } : {})
+    }
+  );
+  if (answerElicitation) {
+    client.setRequestHandler('elicitation/create', async (request) => answerElicitation(String(request.params.message)));
+  }
   await client.connect(clientTransport);
   return { client, calls, apiCalls: () => calls.filter((c) => !c.url.pathname.includes('/token/')) };
 }
@@ -334,6 +356,138 @@ describe('other tools', () => {
       arguments: { ido: 'SLItems', property: 'Picture', rowPointer: 'RP1' }
     });
     assert.equal((result.structuredContent as { contentType: string }).contentType, 'image/png');
+  });
+});
+
+describe('2026 SDK features', () => {
+  it('describes itself with a title, description, website and icon', async () => {
+    const { client } = await setup(() => json({}));
+    const info = client.getServerVersion();
+    assert.equal(info?.title, 'SyteLine ERP');
+    assert.ok(info?.description);
+    assert.match(String(info?.websiteUrl), /^https:\/\//);
+    assert.match(String(info?.icons?.[0]?.src), /^data:image\/svg\+xml;base64,/);
+  });
+
+  it('serves IDO descriptions as resources, with name completion', async () => {
+    const { client, apiCalls } = await setup((call) => {
+      if (call.url.pathname.endsWith('/info/SLItems')) {
+        return json({ Keys: ['Item'], Properties: [{ Name: 'Item', DataType: 'String', Length: 30, Required: true }] });
+      }
+      if (call.url.pathname.endsWith('/load/IdoCollections')) {
+        return json({ Success: true, Items: [{ CollectionName: 'SLItems' }, { CollectionName: 'SLItemwhses' }] });
+      }
+      return json({ Success: true, Configurations: ['SL_TEST', 'SL_OTHER'] });
+    });
+    const { resourceTemplates } = await client.listResourceTemplates();
+    assert.ok(resourceTemplates.some((t) => t.uriTemplate === 'syteline://ido/{ido}'));
+    const { resources } = await client.listResources();
+    assert.ok(resources.some((r) => r.uri === 'syteline://ido/SLItems'));
+    assert.ok(resources.some((r) => r.uri === 'syteline://configurations'));
+
+    const read = await client.readResource({ uri: 'syteline://ido/SLItems' });
+    const body = JSON.parse(String((read.contents[0] as { text: string }).text));
+    assert.deepEqual(body.keys, ['Item']);
+    assert.equal(body.properties[0].dataType, 'String');
+
+    const completion = await client.complete({
+      ref: { type: 'ref/resource', uri: 'syteline://ido/{ido}' },
+      argument: { name: 'ido', value: "SLIt'em" }
+    });
+    assert.deepEqual(completion.completion.values, ['SLItems', 'SLItemwhses']);
+    const lookup = apiCalls().find((c) => c.url.pathname.endsWith('/load/IdoCollections'));
+    assert.equal(lookup?.url.searchParams.get('filter'), "CollectionName LIKE 'SLItem%'", 'typed quotes are stripped');
+
+    const configs = await client.readResource({ uri: 'syteline://configurations' });
+    assert.match(String((configs.contents[0] as { text: string }).text), /SL_OTHER/);
+  });
+
+  it('offers prompts whose arguments complete from SyteLine', async () => {
+    const { client } = await setup(() => json({ Success: true, Items: [{ CustNum: 'C000100' }, { CustNum: 'C000101' }] }));
+    const { prompts } = await client.listPrompts();
+    assert.deepEqual(prompts.map((p) => p.name).sort(), ['customer_order_review', 'item_snapshot']);
+
+    const completion = await client.complete({
+      ref: { type: 'ref/prompt', name: 'customer_order_review' },
+      argument: { name: 'customer', value: 'C0001' }
+    });
+    assert.deepEqual(completion.completion.values, ['C000100', 'C000101']);
+
+    const prompt = await client.getPrompt({ name: 'customer_order_review', arguments: { customer: 'C000100' } });
+    assert.match(String((prompt.messages[0].content as { text: string }).text), /CustNum = 'C000100'/);
+  });
+
+  it('asks the user before writing when SYTELINE_CONFIRM_WRITES is on', async () => {
+    const asked: string[] = [];
+    const { client, apiCalls } = await setup(
+      () => json({ Success: true, RefreshItems: [] }),
+      { confirmWrites: true },
+      (message) => {
+        asked.push(message);
+        return { action: 'accept', content: { confirm: true } };
+      }
+    );
+    const result = await client.callTool({
+      name: 'syteline_update_collection',
+      arguments: { ido: 'SLItems', changes: [{ action: 'delete', itemId: 'X' }] }
+    });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(asked, ['Allow SyteLine to delete 1 row in SLItems?']);
+    assert.equal(apiCalls().length, 1);
+  });
+
+  it('asks through input_required on the 2026-07-28 protocol', async () => {
+    const asked: string[] = [];
+    const { client, apiCalls } = await setup(
+      () => json({ Success: true, ReturnValue: '0', Parameters: [] }),
+      { confirmWrites: true },
+      (message) => {
+        asked.push(message);
+        return { action: 'accept', content: { confirm: true } };
+      },
+      '2026-07-28'
+    );
+    const result = await client.callTool({
+      name: 'syteline_invoke_method',
+      arguments: { ido: 'SLItems', method: 'ValidateProductCodeSp', parameters: ['SA'] }
+    });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(asked, ['Allow SyteLine to run the method SLItems.ValidateProductCodeSp("SA")?']);
+    assert.equal(apiCalls().length, 1);
+  });
+
+  it('writes nothing when the user declines', async () => {
+    const { client, apiCalls } = await setup(() => json({ Success: true }), { confirmWrites: true }, () => ({ action: 'decline' }));
+    const result = await client.callTool({
+      name: 'syteline_fire_event',
+      arguments: { eventName: 'MyEvent' }
+    });
+    assert.equal(result.isError, true);
+    assert.match((result.content as Array<{ text: string }>)[0].text, /did not approve/);
+    assert.equal(apiCalls().length, 0);
+  });
+
+  it('aborts the SyteLine request when the client cancels the call', async () => {
+    let aborted = false;
+    const { client } = await setup(
+      (call) =>
+        new Promise<Response>((_, reject) => {
+          const signal = (call as Call & { signal?: AbortSignal }).signal;
+          signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(signal.reason);
+          });
+        })
+    );
+    const controller = new AbortController();
+    const pending = client
+      .callTool({ name: 'syteline_get_ido_info', arguments: { ido: 'SLItems' } }, { signal: controller.signal })
+      .catch(() => undefined);
+    await delay(50);
+    controller.abort();
+    await pending;
+    await delay(50);
+    assert.equal(aborted, true);
   });
 });
 

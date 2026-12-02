@@ -8,6 +8,10 @@
 // A plan is a JSON array of steps: { "label": "item", "tool": "...", "args": { ... } }.
 // Args may refer to earlier results with "{{label.path.to.value}}", e.g.
 // "{{item.items.0._ItemId}}". Credentials come from .env, as for the server itself.
+//
+// Besides tool names, a step's "tool" can be one of these protocol calls:
+//   @info, @list (tools, resources, templates and prompts), @read {uri},
+//   @prompt {name, arguments}, @complete {ref, argument}.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -43,13 +47,36 @@ const transport = new StdioClientTransport({ command: process.execPath, args: [j
 const client = new Client({ name: 'call-tools', version: '1.0.0' });
 await client.connect(transport);
 
+async function protocolCall(name, args) {
+  const wrap = (data) => ({ structuredContent: data });
+  switch (name) {
+    case '@info':
+      return wrap({ server: client.getServerVersion(), capabilities: client.getServerCapabilities() });
+    case '@list':
+      return wrap({
+        tools: (await client.listTools()).tools.map((t) => t.name),
+        resources: (await client.listResources()).resources.map((r) => r.uri),
+        templates: (await client.listResourceTemplates()).resourceTemplates.map((t) => t.uriTemplate),
+        prompts: (await client.listPrompts()).prompts.map((p) => p.name)
+      });
+    case '@read':
+      return wrap(await client.readResource(args));
+    case '@prompt':
+      return wrap(await client.getPrompt(args));
+    case '@complete':
+      return wrap(await client.complete(args));
+    default:
+      throw new Error(`Unknown protocol call ${name}`);
+  }
+}
+
 let failures = 0;
 for (const step of steps) {
   const args = resolve(step.args ?? {});
   const started = Date.now();
   let result;
   try {
-    result = await client.callTool({ name: step.tool, arguments: args });
+    result = step.tool.startsWith('@') ? await protocolCall(step.tool, args) : await client.callTool({ name: step.tool, arguments: args });
   } catch (error) {
     result = { isError: true, content: [{ type: 'text', text: `Protocol error: ${error.message}` }] };
   }

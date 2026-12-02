@@ -1,5 +1,7 @@
-import type { CallToolResult } from '@modelcontextprotocol/server';
-import { SytelineError } from '../syteline/client.js';
+import { acceptedContent, inputRequired } from '@modelcontextprotocol/server';
+import type { CallToolResult, InputRequiredResult, ServerContext } from '@modelcontextprotocol/server';
+import * as z from 'zod';
+import { SytelineError, withRequestSignal } from '../syteline/client.js';
 import { log } from '../log.js';
 
 /** A successful result: structured data for clients, plus the same as JSON text for models that read text. */
@@ -15,14 +17,17 @@ export function fail(message: string): CallToolResult {
   return { isError: true, content: [{ type: 'text', text: message }] };
 }
 
-/** Wraps a tool handler so SyteLine and network errors come back as `isError` results. */
-export function guarded<A extends unknown[]>(
+/**
+ * Wraps a tool handler so SyteLine and network errors come back as `isError` results,
+ * and so cancelling the MCP request aborts the SyteLine calls it made.
+ */
+export function guarded<A, R extends CallToolResult | InputRequiredResult = CallToolResult>(
   toolName: string,
-  handler: (...args: A) => Promise<CallToolResult>
-): (...args: A) => Promise<CallToolResult> {
-  return async (...args: A) => {
+  handler: (args: A, ctx: ServerContext) => Promise<R>
+): (args: A, ctx: ServerContext) => Promise<R | CallToolResult> {
+  return async (args: A, ctx: ServerContext) => {
     try {
-      return await handler(...args);
+      return await withRequestSignal(ctx?.mcpReq?.signal, () => handler(args, ctx));
     } catch (error) {
       if (error instanceof SytelineError) {
         log(`${toolName} failed: ${error.message}`);
@@ -67,4 +72,23 @@ export function fromBase64(content: string): Uint8Array {
     throw new SytelineError('contentBase64 is not valid base64.');
   }
   return new Uint8Array(Buffer.from(cleaned, 'base64'));
+}
+
+const confirmation = z.object({ confirm: z.boolean().describe('Allow this change') });
+
+/**
+ * Asks the user to approve a write before it runs (SYTELINE_CONFIRM_WRITES), using the
+ * 2026-07-28 input_required flow; the SDK turns it into an elicitation for older clients.
+ * Returns undefined once the user has approved, so the caller goes ahead.
+ */
+export function confirmWrite(enabled: boolean, ctx: ServerContext, message: string): InputRequiredResult | CallToolResult | undefined {
+  if (!enabled) return undefined;
+  const responses = ctx?.mcpReq?.inputResponses;
+  if (acceptedContent(responses, 'confirm', confirmation)?.confirm === true) return undefined;
+  if (responses && 'confirm' in responses) {
+    return fail('The user did not approve this change, so nothing was written. Ask them what they want to do instead.');
+  }
+  return inputRequired({
+    inputRequests: { confirm: inputRequired.elicit({ message, requestedSchema: confirmation }) }
+  });
 }
