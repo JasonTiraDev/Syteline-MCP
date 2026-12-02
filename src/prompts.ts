@@ -26,7 +26,7 @@ export function registerPrompts(server: McpServer, client: SytelineClient): void
       text(
         [
           `Review the open orders for SyteLine customer ${customer}. Only read data; do not change anything.`,
-          `1. Load the customer from SLCustomers with filter CustNum = '${customer}' AND CustSeq = 0 (other sequences are ship-to addresses): Name, Contact, Phone.`,
+          `1. Load the customer from SLCustomers with filter CustNum = '${customer}' AND CustSeq = 0 (other sequences are ship-to addresses): Name, Contact_1, Phone_1.`,
           `2. Load its open orders from SLCos with filter CustNum = '${customer}' AND Stat = 'O', ordered by OrderDate DESC: CoNum, OrderDate, Stat, CustPo.`,
           `3. Load the open lines of those orders from SLCoitems (filter on CoNum, Stat = 'O'): CoNum, CoLine, Item, QtyOrdered, QtyShipped, DueDate, Stat.`,
           'If a property name is not accepted, check it with syteline_get_ido_info. Page with the bookmark rather than raising recordCap.',

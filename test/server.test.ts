@@ -416,7 +416,7 @@ describe('2026 SDK features', () => {
     });
     assert.deepEqual(completion.completion.values, ['C000100', 'C000101']);
     const lookup = apiCalls().find((c) => c.url.pathname.endsWith('/load/SLCustomers'));
-    assert.equal(lookup?.url.searchParams.get('filter'), "LTRIM(CustNum) LIKE 'C0001%' OR Name LIKE '%C0001%'");
+    assert.equal(lookup?.url.searchParams.get('filter'), "(CustNum LIKE 'C0001%' OR CustNum LIKE '% C0001%') OR Name LIKE '%C0001%'");
 
     const prompt = await client.getPrompt({ name: 'customer_order_review', arguments: { customer: 'C000100' } });
     assert.match(String((prompt.messages[0].content as { text: string }).text), /CustNum = 'C000100'/);
@@ -459,6 +459,14 @@ describe('2026 SDK features', () => {
     assert.equal(result.isError, undefined);
     assert.deepEqual(asked, ['Allow SyteLine to run the method SLItems.ValidateProductCodeSp("SA")?']);
     assert.equal(apiCalls().length, 1);
+  });
+
+  it('returns the same tool error when a 2025 client cannot be asked', async () => {
+    const { client, apiCalls } = await setup(() => json({ Success: true }), { confirmWrites: true });
+    const result = await client.callTool({ name: 'syteline_fire_event', arguments: { eventName: 'MyEvent' } });
+    assert.equal(result.isError, true);
+    assert.match((result.content as Array<{ text: string }>)[0].text, /cannot show that question/);
+    assert.equal(apiCalls().length, 0);
   });
 
   it('returns a tool error when a 2026 client cannot be asked', async () => {

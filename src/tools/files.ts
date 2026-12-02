@@ -158,6 +158,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
     guarded('syteline_upload_document', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
       const pending = confirmWrite(
+        server,
         client.config.confirmWrites,
         ctx,
         `Allow SyteLine to attach ${args.name}.${args.extension.replace(/^\./, '')} (${formatBytes(bytes.byteLength)}) to a ${args.ido} row?`
@@ -189,6 +190,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
     guarded('syteline_upload_file', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
       const pending = confirmWrite(
+        server,
         client.config.confirmWrites,
         ctx,
         `Allow SyteLine to replace ${args.ido}.${args.property} on a row with a ${formatBytes(bytes.byteLength)} file?`

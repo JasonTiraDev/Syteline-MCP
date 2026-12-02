@@ -58,7 +58,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
         .map((action) => [action, changes.filter((c) => c.action === action).length] as const)
         .filter(([, n]) => n > 0)
         .map(([action, n]) => `${action} ${n} row${n === 1 ? '' : 's'}`);
-      const pending = confirmWrite(client.config.confirmWrites, ctx, `Allow SyteLine to ${counts.join(', ')} in ${ido}?`);
+      const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Allow SyteLine to ${counts.join(', ')} in ${ido}?`);
       if (pending) return pending;
       const refreshAfterSave = refresh ?? true;
       const body = {
@@ -108,6 +108,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
     },
     guarded('syteline_invoke_method', async ({ ido, method, parameters }, ctx) => {
       const pending = confirmWrite(
+        server,
         client.config.confirmWrites,
         ctx,
         `Allow SyteLine to run the method ${ido}.${method}(${parameters.map((p) => JSON.stringify(p)).join(', ')})?`
@@ -158,7 +159,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       annotations: WRITES
     },
     guarded('syteline_fire_event', async ({ eventName, parameters }, ctx) => {
-      const pending = confirmWrite(client.config.confirmWrites, ctx, `Allow SyteLine to fire the event ${eventName}?`);
+      const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Allow SyteLine to fire the event ${eventName}?`);
       if (pending) return pending;
       const result = await client.json<{ Parameters?: Array<{ Name: string; Value: unknown }> }>(
         `aes/${encodeURIComponent(eventName)}`,

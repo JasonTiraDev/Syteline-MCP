@@ -1,5 +1,6 @@
 import type { SytelineClient } from './client.js';
 import { normalizeItems } from '../tools/common.js';
+import { log } from '../log.js';
 
 export interface IdoProperty {
   name: string;
@@ -58,9 +59,12 @@ export async function lookupValues(
 ): Promise<string[]> {
   // Completion input comes from the user as they type: keep it to characters that are safe in a LIKE filter.
   const prefix = typed.replace(/[^A-Za-z0-9 _.\-]/g, '');
-  // Some keys (CustNum, CoNum, ...) are stored right-justified with leading spaces.
-  const column = options.rightJustified ? `LTRIM(${property})` : property;
-  const filter = [`${column} LIKE '${prefix}%'`, options.alsoMatch && prefix ? `${options.alsoMatch} LIKE '%${prefix}%'` : '']
+  // Some keys (CustNum, CoNum, ...) are stored right-justified with leading spaces, and Mongoose
+  // filters do not allow functions such as LTRIM, so also match the prefix after a space.
+  const keyMatch = options.rightJustified
+    ? `(${property} LIKE '${prefix}%' OR ${property} LIKE '% ${prefix}%')`
+    : `${property} LIKE '${prefix}%'`;
+  const filter = [keyMatch, options.alsoMatch && prefix ? `${options.alsoMatch} LIKE '%${prefix}%'` : '']
     .filter(Boolean)
     .join(' OR ');
   try {
@@ -70,7 +74,9 @@ export async function lookupValues(
     return normalizeItems(result.Items)
       .map((row) => String(row[property] ?? '').trim())
       .filter(Boolean);
-  } catch {
+  } catch (error) {
+    // A completion must never fail the user's typing, but a rejected filter should still be visible.
+    log(`Completion lookup on ${ido}.${property} failed: ${error instanceof Error ? error.message : String(error)}`);
     return [];
   }
 }
