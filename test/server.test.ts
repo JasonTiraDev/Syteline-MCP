@@ -296,7 +296,7 @@ describe('other tools', () => {
 
   it('lists documents without their contents', async () => {
     const { client } = await setup(() =>
-      json({ Success: true, Documents: [{ DocumentName: 'spec', DocumentExtension: 'pdf', DocumentObject: 'AAAAAAAA' }] })
+      json({ Success: true, Documents: [{ DocumentName: 'spec', DocumentExtension: 'pdf', DocumentObject: 'AAAA\r\nAAAA' }] })
     );
     const result = await client.callTool({ name: 'syteline_list_documents', arguments: { ido: 'SLItems', rowPointer: 'RP1' } });
     assert.deepEqual(result.structuredContent, {

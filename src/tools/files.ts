@@ -41,7 +41,7 @@ function withoutContent(doc: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(doc)) {
     if (key === 'DocumentObject') {
-      out.DocumentSizeBytes = typeof value === 'string' ? Math.floor((value.replace(/=+$/, '').length * 3) / 4) : null;
+      out.DocumentSizeBytes = typeof value === 'string' ? Math.floor((value.replace(/\s+/g, '').replace(/=+$/, '').length * 3) / 4) : null;
     } else {
       out[key] = value;
     }
