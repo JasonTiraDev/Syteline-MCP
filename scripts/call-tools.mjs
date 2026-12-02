@@ -44,7 +44,11 @@ const shorten = (value) =>
   JSON.stringify(value, (k, v) => (typeof v === 'string' && v.length > 200 ? `${v.slice(0, 60)}… (${v.length} chars)` : v), 2);
 
 const transport = new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/index.js')], cwd: root, env: { ...process.env }, stderr: 'inherit' });
-const client = new Client({ name: 'call-tools', version: '1.0.0' });
+// MCP_PROTOCOL=2026-07-28 pins the newer stateless protocol; the default negotiates like a 2025 client.
+const client = new Client(
+  { name: 'call-tools', version: '1.0.0' },
+  process.env.MCP_PROTOCOL ? { versionNegotiation: { mode: { pin: process.env.MCP_PROTOCOL } } } : undefined
+);
 await client.connect(transport);
 
 async function protocolCall(name, args) {
