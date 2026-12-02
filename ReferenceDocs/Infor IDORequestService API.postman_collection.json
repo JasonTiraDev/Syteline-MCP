@@ -143,7 +143,7 @@
 						"header": [
 							{
 								"key": "Authorization",
-								"value": "b/XdI6IQzCviZOGJ0E+002DoKUFOPmVDkwpQDbQjm3w/qkdxDUzmqvSYEZDCmJGWpA23OTlhFpxRHFz3WOsvay8V58XdIp/UIsr5TpCdMwvoO+jzjloJpqRoP6SsKySXxz13TaNLZvEtEl9kaqQW014N3LgaKm/NNLxTnCeQGyx4sSvNmMtP+n6uKnOPB54f+vjOEB16w17RJlQU3ni5/jtCnlwCXzDwBOx0h4DRg4IiEVMEJ1WrrmgV5LX1ZMTs+dWTvFqhTuWKJjp6eqm9rKZ/P4aZ998C+WOEEOcK9y91aQkv46MvT0Yzy+yQYPBzKf+KdXNHQUjuWH1SKF9VyGEzNWMzl+x8gxiXuC19hH3STltuSU32/RDas2NyocgzpQy9vWBJUG5wU5qpEngaN5kKP4Gecvj7VAxsfVi/L9vxHZ1tvAr4O/muFqzXWnyysBhbYgxBBYAzbT6gIU6hcaMaFZfxGJNdxjjIMnrJeHHPZy23PPR1frEhlmMhDSiJ",
+								"value": "{{authToken}}VDkwpQDbQjm3w/qkdxDUzmqvSYEZDCmJGWpA23OTlhFpxRHFz3WOsvay8V58XdIp/UIsr5TpCdMwvoO+jzjloJpqRoP6SsKySXxz13TaNLZvEtEl9kaqQW014N3LgaKm/NNLxTnCeQGyx4sSvNmMtP+n6uKnOPB54f+vjOEB16w17RJlQU3ni5/jtCnlwCXzDwBOx0h4DRg4IiEVMEJ1WrrmgV5LX1ZMTs+dWTvFqhTuWKJjp6eqm9rKZ/P4aZ998C+WOEEOcK9y91aQkv46MvT0Yzy+yQYPBzKf+KdXNHQUjuWH1SKF9VyGEzNWMzl+x8gxiXuC19hH3STltuSU32/RDas2NyocgzpQy9vWBJUG5wU5qpEngaN5kKP4Gecvj7VAxsfVi/L9vxHZ1tvAr4O/muFqzXWnyysBhbYgxBBYAzbT6gIU6hcaMaFZfxGJNdxjjIMnrJeHHPZy23PPR1frEhlmMhDSiJ",
 								"description": "Token obtained through SecurityToken call or OAuth 2.0 Bearer token"
 							},
 							{
