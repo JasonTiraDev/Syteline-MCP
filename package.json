@@ -1,32 +1,38 @@
 {
   "name": "syteline-mcp-server",
-  "version": "1.0.0",
-  "description": "Model Context Protocol server for SyteLine/Mongoose ERP system",
+  "version": "2.0.0",
+  "description": "Model Context Protocol server for SyteLine / CloudSuite Industrial (Mongoose IDO REST API)",
   "type": "module",
   "main": "dist/index.js",
   "bin": {
     "syteline-mcp-server": "./dist/index.js"
   },
+  "files": [
+    "dist"
+  ],
   "scripts": {
-    "build": "tsc && node scripts/make-executable.js",
+    "build": "tsc -p tsconfig.build.json && node scripts/make-executable.js",
     "prepare": "npm run build",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
-    "watch": "tsc --watch"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.17.0",
-    "dotenv": "^16.4.7",
-    "zod": "^3.23.8"
+    "@modelcontextprotocol/server": "^2.4.0",
+    "dotenv": "^17.2.0",
+    "zod": "^4.2.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
-    "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@types/node": "^22.20.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.9.0"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20"
   },
-  "author": "SyteLine MCP Team",
+  "author": "Jason Tira",
   "license": "MIT"
 }
