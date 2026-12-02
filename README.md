@@ -38,7 +38,7 @@ Configure with environment variables, either in a `.env` file (see [.env.example
 
 | Variable | Required | Default | Notes |
 |---|---|---|---|
-| `SYTELINE_BASE_URL` | yes | | e.g. `https://erp.example.com/IDORequestService/ido` (`BASE_URL` also accepted) |
+| `SYTELINE_BASE_URL` | yes | | e.g. `https://erp.example.com/IDORequestService/ido`. On-prem servers often serve plain `http://`, which works too (`BASE_URL` also accepted) |
 | `SYTELINE_CONFIG` | yes | `SL_PROD` | Mongoose configuration name |
 | `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | yes* | | *or `SYTELINE_TOKEN` |
 | `SYTELINE_READ_ONLY` | | `false` | `true` hides all write tools |

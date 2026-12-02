@@ -38,6 +38,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       description: [
         'Write changes to a SyteLine IDO (POST /update/{ido}). Changes run through IDO business logic exactly like a form save.',
         'To update or delete, first load the row with syteline_load_collection and pass its _ItemId as itemId.',
+        'A save changes the row\'s _ItemId (it embeds the record date), so reload the row before updating it again. Saving also stamps the record date even when no value changed.',
         'Confirm with the user before deleting rows or changing many rows at once.'
       ].join('\n'),
       inputSchema: z.object({
@@ -115,7 +116,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
     {
       title: 'Fire an Application Event System event',
       description:
-        'Fire a named AES event (POST /aes/{eventName}) so its handlers run, for example to start a workflow. Output parameters come back with their values. Confirm with the user first; event handlers can change data or send messages.',
+        'Fire a named AES event (POST /aes/{eventName}) so its handlers run, for example to start a workflow. Output parameters come back with their values. SyteLine reports success even for an event name that does not exist or has no handlers, so success does not prove anything ran. Confirm with the user first; event handlers can change data or send messages.',
       inputSchema: z.object({
         eventName: z.string().min(1).describe('Event name, case-sensitive.'),
         parameters: z
