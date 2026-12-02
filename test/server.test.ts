@@ -375,7 +375,10 @@ describe('2026 SDK features', () => {
         return json({ Keys: ['Item'], Properties: [{ Name: 'Item', DataType: 'String', Length: 30, Required: true }] });
       }
       if (call.url.pathname.endsWith('/load/IdoCollections')) {
-        return json({ Success: true, Items: [{ CollectionName: 'SLItems' }, { CollectionName: 'SLItemwhses' }] });
+        return json({
+          Success: true,
+          Items: [{ CollectionName: 'SLItemwhses' }, { CollectionName: 'SLItems_IDS' }, { CollectionName: 'SLItems' }]
+        });
       }
       return json({ Success: true, Configurations: ['SL_TEST', 'SL_OTHER'] });
     });
@@ -403,7 +406,7 @@ describe('2026 SDK features', () => {
   });
 
   it('offers prompts whose arguments complete from SyteLine', async () => {
-    const { client } = await setup(() => json({ Success: true, Items: [{ CustNum: 'C000100' }, { CustNum: 'C000101' }] }));
+    const { client, apiCalls } = await setup(() => json({ Success: true, Items: [{ CustNum: 'C000100' }, { CustNum: 'C000101' }] }));
     const { prompts } = await client.listPrompts();
     assert.deepEqual(prompts.map((p) => p.name).sort(), ['customer_order_review', 'item_snapshot']);
 
@@ -412,6 +415,8 @@ describe('2026 SDK features', () => {
       argument: { name: 'customer', value: 'C0001' }
     });
     assert.deepEqual(completion.completion.values, ['C000100', 'C000101']);
+    const lookup = apiCalls().find((c) => c.url.pathname.endsWith('/load/SLCustomers'));
+    assert.equal(lookup?.url.searchParams.get('filter'), "LTRIM(CustNum) LIKE 'C0001%' OR Name LIKE '%C0001%'");
 
     const prompt = await client.getPrompt({ name: 'customer_order_review', arguments: { customer: 'C000100' } });
     assert.match(String((prompt.messages[0].content as { text: string }).text), /CustNum = 'C000100'/);
@@ -454,6 +459,14 @@ describe('2026 SDK features', () => {
     assert.equal(result.isError, undefined);
     assert.deepEqual(asked, ['Allow SyteLine to run the method SLItems.ValidateProductCodeSp("SA")?']);
     assert.equal(apiCalls().length, 1);
+  });
+
+  it('returns a tool error when a 2026 client cannot be asked', async () => {
+    const { client, apiCalls } = await setup(() => json({ Success: true }), { confirmWrites: true }, undefined, '2026-07-28');
+    const result = await client.callTool({ name: 'syteline_fire_event', arguments: { eventName: 'MyEvent' } });
+    assert.equal(result.isError, true);
+    assert.match((result.content as Array<{ text: string }>)[0].text, /cannot show that question/);
+    assert.equal(apiCalls().length, 0);
   });
 
   it('writes nothing when the user declines', async () => {

@@ -1,4 +1,4 @@
-import { acceptedContent, inputRequired } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, acceptedContent, inputRequired } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, ServerContext } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { SytelineError, withRequestSignal } from '../syteline/client.js';
@@ -87,6 +87,16 @@ export function confirmWrite(enabled: boolean, ctx: ServerContext, message: stri
   if (acceptedContent(responses, 'confirm', confirmation)?.confirm === true) return undefined;
   if (responses && 'confirm' in responses) {
     return fail('The user did not approve this change, so nothing was written. Ask them what they want to do instead.');
+  }
+  // On the 2026-07-28 protocol each request states the client's capabilities. Without elicitation the
+  // SDK would answer with a protocol error the model never sees, so say it here as a tool error.
+  // (2025-era connections already get a tool error from the SDK.)
+  const envelope = ctx?.mcpReq?.envelope as Record<string, unknown> | undefined;
+  const capabilities = envelope?.[CLIENT_CAPABILITIES_META_KEY] as { elicitation?: unknown } | undefined;
+  if (envelope && CLIENT_CAPABILITIES_META_KEY in envelope && !capabilities?.elicitation) {
+    return fail(
+      'This server is set to ask the user before every write (SYTELINE_CONFIRM_WRITES), but this client cannot show that question, so nothing was written. Tell the user to approve writes in a client that supports elicitation, or to turn SYTELINE_CONFIRM_WRITES off.'
+    );
   }
   return inputRequired({
     inputRequests: { confirm: inputRequired.elicit({ message, requestedSchema: confirmation }) }

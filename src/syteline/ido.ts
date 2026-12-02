@@ -54,11 +54,13 @@ export async function lookupValues(
   ido: string,
   property: string,
   typed: string,
-  options: { alsoMatch?: string; recordCap?: number } = {}
+  options: { alsoMatch?: string; recordCap?: number; rightJustified?: boolean } = {}
 ): Promise<string[]> {
   // Completion input comes from the user as they type: keep it to characters that are safe in a LIKE filter.
   const prefix = typed.replace(/[^A-Za-z0-9 _.\-]/g, '');
-  const filter = [`${property} LIKE '${prefix}%'`, options.alsoMatch && prefix ? `${options.alsoMatch} LIKE '%${prefix}%'` : '']
+  // Some keys (CustNum, CoNum, ...) are stored right-justified with leading spaces.
+  const column = options.rightJustified ? `LTRIM(${property})` : property;
+  const filter = [`${column} LIKE '${prefix}%'`, options.alsoMatch && prefix ? `${options.alsoMatch} LIKE '%${prefix}%'` : '']
     .filter(Boolean)
     .join(' OR ');
   try {

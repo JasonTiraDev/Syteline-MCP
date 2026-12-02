@@ -7,9 +7,13 @@ const IDO_NAME = /^[A-Za-z0-9_.]+$/;
 
 /** IDO names starting with what the user typed: Mongoose's IDO metadata first, the common list as a fallback. */
 export async function completeIdoName(client: SytelineClient, typed: string): Promise<string[]> {
-  const fromServer = await lookupValues(client, 'IdoCollections', 'CollectionName', typed, { recordCap: 50 });
-  if (fromServer.length > 0) return fromServer;
-  return COMMON_IDOS.filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()));
+  const fromServer = await lookupValues(client, 'IdoCollections', 'CollectionName', typed, { recordCap: 500 });
+  const names = fromServer.length > 0 ? fromServer : COMMON_IDOS.filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()));
+  // Shortest names first, so typing "SLCo" offers SLCos before SLCoItems_FT; the _IDS copies are
+  // internal duplicates. The SDK sends the first 100 and reports whether more matched.
+  return names
+    .filter((name) => !/_IDS$/i.test(name))
+    .sort((a, b) => a.length - b.length || a.localeCompare(b));
 }
 
 /**
