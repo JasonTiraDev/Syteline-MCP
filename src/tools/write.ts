@@ -1,7 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { SytelineClient } from '../syteline/client.js';
-import { guarded, normalizeItems, ok } from './common.js';
+import { fail, guarded, normalizeItems, ok } from './common.js';
 
 const WRITES = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } as const;
 
@@ -86,6 +86,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       description: [
         'Call a method on a SyteLine IDO (POST /invoke/{ido}?method=...), such as a stored-procedure-backed method or an extension class method.',
         'Pass every parameter in declaration order as strings, including output parameters (pass "" for those). Output values come back in parameters.',
+        'SyteLine methods return 0 for success; a non-zero return value comes back as an error, with the messages (usually in an Infobar parameter) and all output parameters.',
         'Methods can change data. Confirm with the user before calling a method whose effect you are not sure of.'
       ].join('\n'),
       inputSchema: z.object({
@@ -104,10 +105,19 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
         `invoke/${encodeURIComponent(ido)}`,
         { method: 'POST', query: { method }, json: parameters }
       );
-      return ok({
-        returnValue: result.ReturnValue == null ? undefined : String(result.ReturnValue),
-        parameters: result.Parameters ?? []
-      });
+      const returnValue = result.ReturnValue == null ? undefined : String(result.ReturnValue).trim();
+      const output = { returnValue, parameters: result.Parameters ?? [] };
+      if (returnValue !== undefined && returnValue !== '' && returnValue !== '0' && /^-?\d+$/.test(returnValue)) {
+        const messages = output.parameters.filter((p): p is string => typeof p === 'string' && /[a-z]{2,}\s/i.test(p));
+        return fail(
+          [
+            `${ido}.${method} returned ${returnValue}, which means it failed.`,
+            messages.length ? `Messages: ${messages.join(' | ')}` : 'It returned no message.',
+            `Output: ${JSON.stringify(output)}`
+          ].join('\n')
+        );
+      }
+      return ok(output);
     })
   );
 

@@ -128,7 +128,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
         primaryBaseTable: str(info.PrimaryBaseTable),
         properties: (info.Properties ?? []).map((p) => ({
           name: String(p.Name),
-          dataType: str(p.DataType),
+          dataType: str(p.DataType) ?? str(p.ClrTypeName),
           length: num(p.Length),
           decimals: num(p.DecimalPos),
           required: bool(p.Required),

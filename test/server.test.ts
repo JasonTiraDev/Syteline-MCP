@@ -281,6 +281,60 @@ describe('other tools', () => {
     assert.equal(resource?.resource?.blob, 'AQID');
     assert.equal(resource?.resource?.mimeType, 'application/pdf');
   });
+
+  it('reports a non-zero method return value as an error with its messages', async () => {
+    const { client } = await setup(() => json({ Success: true, ReturnValue: '16', Parameters: ['ZZ-NOPE', '', 'ZZ-NOPE is invalid.', ''] }));
+    const result = await client.callTool({
+      name: 'syteline_invoke_method',
+      arguments: { ido: 'SLItems', method: 'ValidateProductCodeSp', parameters: ['ZZ-NOPE', '', '', ''] }
+    });
+    assert.equal(result.isError, true);
+    const text = (result.content as Array<{ text: string }>)[0].text;
+    assert.match(text, /returned 16/);
+    assert.match(text, /ZZ-NOPE is invalid\./);
+  });
+
+  it('lists documents without their contents', async () => {
+    const { client } = await setup(() =>
+      json({ Success: true, Documents: [{ DocumentName: 'spec', DocumentExtension: 'pdf', DocumentObject: 'AAAAAAAA' }] })
+    );
+    const result = await client.callTool({ name: 'syteline_list_documents', arguments: { ido: 'SLItems', rowPointer: 'RP1' } });
+    assert.deepEqual(result.structuredContent, {
+      count: 1,
+      documents: [{ DocumentName: 'spec', DocumentExtension: 'pdf', DocumentSizeBytes: 6 }]
+    });
+  });
+
+  it('explains a missing document instead of the raw .NET error', async () => {
+    const { client } = await setup(() =>
+      json({ Success: false, Message: 'Index was out of range. Must be non-negative and less than the size of the collection.' })
+    );
+    const result = await client.callTool({
+      name: 'syteline_download_document',
+      arguments: { ido: 'SLItems', rowPointer: 'RP1', name: 'nope' }
+    });
+    assert.equal(result.isError, true);
+    assert.match((result.content as Array<{ text: string }>)[0].text, /No document named "nope" is attached/);
+  });
+
+  it('refuses an empty file property and sniffs image types', async () => {
+    const empty = await setup(() => new Response(new Uint8Array([]), { headers: { 'content-type': 'application/octet-stream' } }));
+    const none = await empty.client.callTool({
+      name: 'syteline_download_file',
+      arguments: { ido: 'SLItems', property: 'Picture', rowPointer: 'RP1' }
+    });
+    assert.equal(none.isError, true);
+    assert.match((none.content as Array<{ text: string }>)[0].text, /is empty/);
+
+    const png = await setup(
+      () => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a]), { headers: { 'content-type': 'application/octet-stream' } })
+    );
+    const result = await png.client.callTool({
+      name: 'syteline_download_file',
+      arguments: { ido: 'SLItems', property: 'Picture', rowPointer: 'RP1' }
+    });
+    assert.equal((result.structuredContent as { contentType: string }).contentType, 'image/png');
+  });
 });
 
 describe('config', () => {
