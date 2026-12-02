@@ -77,6 +77,7 @@ npm run dev        # run from source with tsx
 npm test           # in-memory MCP client tests against a mocked SyteLine
 npm run typecheck
 npm run inspect    # MCP Inspector against the built server
+node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)
 ```
 
 `src/syteline/client.ts` holds all HTTP, auth and error handling. Tools live in `src/tools/` (`read.ts`, `write.ts`, `files.ts`). `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection.
