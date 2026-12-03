@@ -232,6 +232,35 @@ One JSON line per tool call:
 
 `outcome` is `ok`, `error`, `denied` (policy), `declined` (the user said no) or `awaiting_approval`. Passwords, tokens and secrets are redacted; file content is replaced by its size; long values are cut to 500 characters.
 
+## Security
+
+What the server does to keep SyteLine and your credentials safe, and what is still open. Report a security problem privately to the maintainer rather than in a public issue.
+
+**In place**
+
+| Area | Protection | Since |
+|---|---|---|
+| Credentials | The SyteLine URL, login and token come only from the server's environment. No tool takes a URL, password or token, so the model never sees one and can't redirect the token to another host. The password goes in a header, never a URL; logs go to stderr and never include it. | v2.1.0 |
+| Write safety | Read tools are marked read-only and write tools destructive. `SYTELINE_READ_ONLY` or the `read-only` profile removes every write tool. `SYTELINE_CONFIRM_WRITES` asks a person before each write, and a declined write saves nothing. | v2.1.0 |
+| Per-user identity | Over HTTP, each person signs in as themselves: their own SyteLine login (`user`), an Infor bearer token (`passthrough`) or company single sign-on (`oauth`). SyteLine's own permissions apply per person. | this branch |
+| Single sign-on | Tokens are checked against the identity provider's keys, issuer, audience and expiry; roles map to profiles, and a user with no mapped role is refused. The token is never forwarded to SyteLine: it is exchanged for a SyteLine token (RFC 8693 or Entra on-behalf-of) or a shared service session acts for the user, as the MCP 2026-07-28 authorization spec requires. The server publishes RFC 9728 protected-resource metadata. | this branch |
+| Access policy | Allow and deny lists for IDOs, write IDOs, methods and events, a cap on rows per write, and role profiles. Password, credential and secret IDOs are denied by default. | this branch |
+| Hidden fields | `SYTELINE_HIDE_PROPERTIES` keeps fields such as cost out of every result, and refuses filters, sorts and writes that name them. | this branch |
+| Audit log | One JSON line per call: user, tool, redacted arguments, outcome, approval and timing. | this branch |
+| HTTP hardening | Host and Origin checks, optional TLS, plain HTTP refused off localhost unless allowed, API key required for `service` mode. | this branch |
+| Desktop bundle | The password is kept in the OS keychain; the bundle defaults to the `read-only` profile with approval before every change. | this branch |
+
+The server itself defaults to the `full` profile so existing setups keep working. Set `SYTELINE_PROFILE=read-only` for a new deployment.
+
+**Still open**
+
+- Single sign-on has been tested with a local identity provider, not yet with Entra ID or Okta. The Infor API Gateway path (`passthrough`) is untested without an Infor OS tenant.
+- Least-privilege use has not been demonstrated on a live system: the test sandbox can't license a new user, so live tests ran as an administrator. Use a limited SyteLine user in production.
+- Prompt injection: text stored in SyteLine (notes, descriptions, documents) reaches the model. Read-only profiles, approvals and write allowlists limit what it can do; they don't remove the risk.
+- IDO methods return whatever they return, so field hiding can't cover them. Keep methods that expose hidden fields off the allow list.
+- Clients that can't show approval prompts can't write when approvals are on (writes fail safely).
+- No signed releases, SBOM or published checksums yet.
+
 ## Hardening checklist
 
 1. Give the assistant a SyteLine user (or each person their own) with only the permissions it needs. The policy narrows further; it cannot widen.
