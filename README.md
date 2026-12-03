@@ -111,6 +111,31 @@ How callers sign in (`SYTELINE_HTTP_AUTH`):
 | `user` (default) | `Authorization: Basic` with their own SyteLine login | that user: their permissions, their name on changes | on-prem, most sites |
 | `passthrough` | `Authorization: Bearer <token>` from Infor API Gateway / ION API (OAuth) or a Mongoose token | that user | CloudSuite, or behind API Gateway |
 | `service` | `Authorization: Bearer <SYTELINE_HTTP_API_KEY>` | the one login in `SYTELINE_USERNAME` | unattended jobs |
+| `oauth` | `Authorization: Bearer <token>` from your identity provider (Entra ID, Okta, Infor OS, Keycloak...), checked by this server | the token's user (`forward`) or a service login (`service`) | single sign-on with role-based access |
+
+### Single sign-on (OAuth)
+
+With `SYTELINE_HTTP_AUTH=oauth` the server is an OAuth 2.1 resource server, as the MCP specification describes. It publishes `/.well-known/oauth-protected-resource`, so MCP clients that support OAuth find your identity provider and sign the user in by themselves. Every request's token is checked against the provider's signing keys (found through its discovery document), issuer, audience (by default the server's public URL) and expiry. The user's name comes from `preferred_username`, `upn`, `email` or `sub`.
+
+The user's roles or groups pick their access profile:
+
+```bash
+SYTELINE_HTTP_AUTH=oauth
+SYTELINE_HTTP_PUBLIC_URL=https://mcp.example.com
+SYTELINE_OAUTH_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
+SYTELINE_OAUTH_AUDIENCE=api://syteline-mcp          # if your provider doesn't use the URL
+SYTELINE_OAUTH_PROFILE_MAP=ERP.Admins=full,ERP.Planners=planner,ERP.OrderDesk=customer-service,ERP.Viewers=read-only
+SYTELINE_OAUTH_SYTELINE=service                       # or forward
+```
+
+List the strongest role first; the first one a user holds decides. A signed-in user with none of them is refused (403) unless `SYTELINE_OAUTH_DEFAULT_PROFILE` is set.
+
+`SYTELINE_OAUTH_SYTELINE` says how SyteLine is reached:
+
+- **`forward`**: the user's token goes on to SyteLine. Use this when SyteLine trusts the same identity provider (CloudSuite behind ION API / Infor API Gateway). SyteLine then applies the user's own rights, and the profile narrows them further.
+- **`service`** (default): one service login (`SYTELINE_USERNAME`) is shared by everyone, on a single SyteLine session. SyteLine sees the service user. The access profile, the audit log and the assistant's instructions see the person. This is the way to get SSO for an on-premises SyteLine that knows nothing about your identity provider.
+
+Your identity provider has to let the MCP client get a token for this server: register the client, or allow dynamic registration or client ID metadata documents, whichever your provider supports.
 
 Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
 
@@ -137,7 +162,15 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_AUTH_SCHEME` | none | prefix for the `Authorization` header, if a gateway needs one |
 | `SYTELINE_TRANSPORT` | `stdio` | `http` (same as `--http`) |
 | `SYTELINE_HTTP_HOST`, `SYTELINE_HTTP_PORT`, `SYTELINE_HTTP_PATH` | `127.0.0.1`, `3000`, `/mcp` | |
-| `SYTELINE_HTTP_AUTH` | `user` | `user`, `passthrough`, `service` |
+| `SYTELINE_HTTP_AUTH` | `user` | `user`, `passthrough`, `service`, `oauth` |
+| `SYTELINE_HTTP_PUBLIC_URL` | | public address of the server; required for `oauth` |
+| `SYTELINE_OAUTH_ISSUER` | | identity provider issuer URL; required for `oauth` |
+| `SYTELINE_OAUTH_PROFILE_MAP`, `SYTELINE_OAUTH_DEFAULT_PROFILE` | | role=profile pairs, strongest first; profile for users with none |
+| `SYTELINE_OAUTH_SYTELINE` | `service` | `service` or `forward` |
+| `SYTELINE_OAUTH_AUDIENCE` | public URL + path | expected `aud` |
+| `SYTELINE_OAUTH_JWKS_URL` | discovered | signing keys, if discovery isn't available |
+| `SYTELINE_OAUTH_SCOPES` | | scopes every token must carry |
+| `SYTELINE_OAUTH_USER_CLAIM`, `SYTELINE_OAUTH_ROLES_CLAIM` | `preferred_username,upn,email,unique_name,sub`; `roles,groups` | claims to read |
 | `SYTELINE_HTTP_API_KEY` | | required for `service` |
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
@@ -169,7 +202,7 @@ One JSON line per tool call:
 1. Give the assistant a SyteLine user (or each person their own) with only the permissions it needs. The policy narrows further; it cannot widen.
 2. Start with `SYTELINE_PROFILE=read-only`. Move to a role profile, and keep `SYTELINE_CONFIRM_WRITES=true`, once you trust the setup.
 3. Turn on `SYTELINE_AUDIT_LOG` and ship it to your log system.
-4. Over HTTP: TLS always, `SYTELINE_HTTP_ALLOWED_HOSTS` set to your host name, `user` or `passthrough` sign-in rather than `service`, and a long random `SYTELINE_HTTP_API_KEY` if you do use `service`.
+4. Over HTTP: TLS always, `SYTELINE_HTTP_ALLOWED_HOSTS` set to your host name, `oauth`, `user` or `passthrough` sign-in rather than `service`, and a long random `SYTELINE_HTTP_API_KEY` if you do use `service`.
 5. Never commit `.env`. The Docker image and desktop bundle leave it out.
 
 ## Development
@@ -183,7 +216,7 @@ npm run bundle     # build syteline-mcp-server.mcpb
 node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)
 ```
 
-`src/syteline/client.ts` holds all HTTP, auth and error handling, and sends a session's requests one at a time (Mongoose ends a session that gets overlapping requests). Tools live in `src/tools/` (`business.ts`, `read.ts`, `write.ts`, `files.ts`); the access policy is `src/policy.ts`, the audit log `src/audit.ts`, the HTTP transport `src/http.ts`. `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection. [ROADMAP.md](ROADMAP.md) tracks what's next.
+`src/syteline/client.ts` holds all HTTP, auth and error handling, and sends a session's requests one at a time (Mongoose ends a session that gets overlapping requests). Tools live in `src/tools/` (`business.ts`, `read.ts`, `write.ts`, `files.ts`); the access policy is `src/policy.ts`, the audit log `src/audit.ts`, the HTTP transport `src/http.ts`, OAuth token checks `src/oauth.ts`. `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection. [ROADMAP.md](ROADMAP.md) tracks what's next.
 
 ## License
 

@@ -16,11 +16,14 @@ dotenv.config({ path: path.join(packageRoot, '.env'), quiet: true });
 
 const useHttp = process.argv.includes('--http') || process.env.SYTELINE_TRANSPORT?.trim().toLowerCase() === 'http';
 
+/** HTTP modes where the server signs in to SyteLine with its own login. */
+const usesServiceLogin = (o: HttpOptions) => o.auth === 'service' || (o.auth === 'oauth' && o.oauth?.syteline === 'service');
+
 let config: SytelineConfig;
 let httpOptions: HttpOptions | undefined;
 try {
   httpOptions = useHttp ? loadHttpOptions(process.env) : undefined;
-  config = loadConfig(process.env, { requireCredentials: !httpOptions || httpOptions.auth === 'service' });
+  config = loadConfig(process.env, { requireCredentials: !httpOptions || usesServiceLogin(httpOptions) });
 } catch (error) {
   log(`Configuration error: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
@@ -32,13 +35,23 @@ let close: () => Promise<void>;
 
 if (httpOptions) {
   const pool = new ClientPool(config, audit);
-  const serviceClient = httpOptions.auth === 'service' ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
-  const handler = createHttpHandler(config, httpOptions, { pool, serviceClient });
+  const serviceClient = usesServiceLogin(httpOptions) ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
+  // Each access profile's policy, for oauth mode, where a user's roles pick the profile.
+  const profileConfigs = new Map<string, SytelineConfig>();
+  const configForProfile = (profile: string) => {
+    let found = profileConfigs.get(profile);
+    if (!found) {
+      found = loadConfig({ ...process.env, SYTELINE_PROFILE: profile }, { requireCredentials: false });
+      profileConfigs.set(profile, found);
+    }
+    return found;
+  };
+  const handler = createHttpHandler(config, httpOptions, { pool, serviceClient, configForProfile });
   const served = await serveHttp(handler, httpOptions);
   close = served.close;
   const scheme = httpOptions.tlsCert ? 'https' : 'http';
   log(
-    `${SERVER_NAME} v${SERVER_VERSION} on ${scheme}://${httpOptions.host}:${served.port}${httpOptions.path} (${httpOptions.auth} sign-in), ${config.baseUrl} (${config.configName})${policyNote}`
+    `${SERVER_NAME} v${SERVER_VERSION} on ${scheme}://${httpOptions.host}:${served.port}${httpOptions.path} (${httpOptions.auth} sign-in${httpOptions.oauth ? ` via ${httpOptions.oauth.issuer}, SyteLine by ${httpOptions.oauth.syteline}` : ''}), ${config.baseUrl} (${config.configName})${policyNote}`
   );
 } else {
   // One client for the process so every connection shares the cached session token.

@@ -10,8 +10,9 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Per-user SyteLine identity over HTTP: bearer pass-through (ION API / API Gateway) and per-user SyteLine sign-in (on-prem)
 - [x] Service mode over HTTP protected by an API key, for unattended jobs
 - [x] Host and Origin checks; refuse non-TLS binds off localhost unless told to
-- [ ] OAuth resource-server mode: validate IdP tokens (JWKS) and map users to SyteLine users
-- [ ] Register behind Infor API Gateway as a Non-Infor suite MCP server and test from Claude Desktop and an Infor GenAI agent
+- [x] OAuth resource-server mode: validate IdP tokens (JWKS discovery, issuer, audience, expiry), publish protected-resource metadata, map roles to profiles, reach SyteLine by forwarding the token or a shared service session (tested live with a local IdP)
+- [ ] Register behind Infor API Gateway as a Non-Infor suite MCP server and test from Claude Desktop and an Infor GenAI agent (needs an Infor OS tenant; the on-prem sandbox has none)
+- [ ] Test `oauth` mode with a real identity provider (Entra ID or Okta) and Claude's OAuth flow
 
 ## 2. Guardrails
 

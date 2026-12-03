@@ -4,7 +4,10 @@ import { createServer as createHttpsServer } from 'node:https';
 import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import {
+  bearerAuthChallengeResponse,
   createMcpHandler,
+  getOAuthProtectedResourceMetadataUrl,
+  verifyBearerToken,
   hostHeaderValidationResponse,
   localhostAllowedHostnames,
   localhostAllowedOrigins,
@@ -14,6 +17,7 @@ import type { SytelineConfig } from './config.js';
 import { createServer } from './server.js';
 import { SytelineClient, SytelineError } from './syteline/client.js';
 import type { AuditSink } from './audit.js';
+import { createJwtVerifier, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
 import { log } from './log.js';
 
 /**
@@ -24,8 +28,10 @@ import { log } from './log.js';
  *   Infor API Gateway / ION API, which signs the user in with OAuth and hands the server their token.
  * - `service`: one shared SyteLine login from the environment, guarded by SYTELINE_HTTP_API_KEY.
  *   For unattended jobs; everyone shares one identity.
+ * - `oauth`: an access token from the site's identity provider, checked here (see oauth.ts). The
+ *   user's roles pick their access profile; SyteLine is reached with the same token or a service login.
  */
-export type HttpAuthMode = 'user' | 'passthrough' | 'service';
+export type HttpAuthMode = 'user' | 'passthrough' | 'service' | 'oauth';
 
 export interface HttpOptions {
   port: number;
@@ -37,12 +43,13 @@ export interface HttpOptions {
   allowedOrigins: string[];
   tlsCert?: string;
   tlsKey?: string;
+  oauth?: OAuthOptions;
 }
 
 export function loadHttpOptions(env: NodeJS.ProcessEnv): HttpOptions {
   const auth = (env.SYTELINE_HTTP_AUTH?.trim() || 'user') as HttpAuthMode;
-  if (!['user', 'passthrough', 'service'].includes(auth)) {
-    throw new Error(`SYTELINE_HTTP_AUTH must be user, passthrough or service, got "${auth}".`);
+  if (!['user', 'passthrough', 'service', 'oauth'].includes(auth)) {
+    throw new Error(`SYTELINE_HTTP_AUTH must be user, passthrough, service or oauth, got "${auth}".`);
   }
   const port = Number.parseInt(env.SYTELINE_HTTP_PORT ?? '3000', 10);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`SYTELINE_HTTP_PORT is not a valid port: "${env.SYTELINE_HTTP_PORT}"`);
@@ -59,6 +66,7 @@ export function loadHttpOptions(env: NodeJS.ProcessEnv): HttpOptions {
     tlsCert: env.SYTELINE_HTTP_TLS_CERT || undefined,
     tlsKey: env.SYTELINE_HTTP_TLS_KEY || undefined
   };
+  if (auth === 'oauth') options.oauth = loadOAuthOptions(env, options.path);
   if (auth === 'service' && !options.apiKey) {
     throw new Error('SYTELINE_HTTP_AUTH=service needs SYTELINE_HTTP_API_KEY, so only your callers can use the shared login.');
   }
@@ -124,11 +132,12 @@ export class ClientPool {
     });
   }
 
-  /** A client that sends this caller's token on to SyteLine as it is. */
-  async forToken(token: string): Promise<SytelineClient> {
-    return this.get(`t:${hash(token)}`, async () =>
-      new SytelineClient({ ...this.config, username: undefined, password: undefined, token }, this.fetchImpl, {
-        identity: bearerIdentity(token),
+  /** A client that sends this caller's token on to SyteLine as it is, optionally under another access profile. */
+  async forToken(token: string, options: { identity?: string; config?: SytelineConfig } = {}): Promise<SytelineClient> {
+    const config = options.config ?? this.config;
+    return this.get(`t:${hash(token)}:${config.policy.summary ?? ''}:${config.readOnly}`, async () =>
+      new SytelineClient({ ...config, username: undefined, password: undefined, token }, this.fetchImpl, {
+        identity: options.identity ?? bearerIdentity(token),
         audit: this.audit
       })
     );
@@ -171,8 +180,18 @@ function sameSecret(a: string, b: string): boolean {
 export function createHttpHandler(
   config: SytelineConfig,
   options: HttpOptions,
-  deps: { pool: ClientPool; serviceClient?: SytelineClient }
+  deps: {
+    pool: ClientPool;
+    serviceClient?: SytelineClient;
+    /** The configuration (policy, read-only) for an access profile; oauth mode only. */
+    configForProfile?: (profile: string) => SytelineConfig;
+    verifier?: import('@modelcontextprotocol/server').OAuthTokenVerifier;
+  }
 ): (request: Request) => Promise<Response> {
+  const oauth = options.oauth;
+  const verifier = oauth ? (deps.verifier ?? createJwtVerifier(oauth)) : undefined;
+  const metadataUrl = oauth ? getOAuthProtectedResourceMetadataUrl(oauth.publicUrl) : undefined;
+  const metadataPath = metadataUrl ? new URL(metadataUrl).pathname : undefined;
   const mcp = createMcpHandler(
     (ctx) => {
       const client = ctx.authInfo?.extra?.client;
@@ -189,6 +208,9 @@ export function createHttpHandler(
   return async (request) => {
     const url = new URL(request.url);
     if (url.pathname === '/health') return Response.json({ status: 'ok' });
+    if (oauth && (url.pathname === metadataPath || url.pathname === '/.well-known/oauth-protected-resource')) {
+      return Response.json(protectedResourceMetadata(oauth), { headers: { 'access-control-allow-origin': '*' } });
+    }
     if (url.pathname !== options.path) return plain(404, `Not found. The MCP endpoint is ${options.path}.`);
     const rejected = hostHeaderValidationResponse(request, options.allowedHosts) ?? originValidationResponse(request, options.allowedOrigins);
     if (rejected) return rejected;
@@ -196,7 +218,30 @@ export function createHttpHandler(
     const header = request.headers.get('authorization') ?? '';
     let client: SytelineClient | undefined;
     try {
-      if (options.auth === 'service') {
+      if (oauth && verifier) {
+        let info;
+        try {
+          info = await verifyBearerToken(request.headers.get('authorization'), {
+            verifier,
+            requiredScopes: oauth.requiredScopes.length ? oauth.requiredScopes : undefined,
+            resourceMetadataUrl: metadataUrl
+          });
+        } catch (error) {
+          return bearerAuthChallengeResponse(error, { requiredScopes: oauth.requiredScopes, resourceMetadataUrl: metadataUrl });
+        }
+        const { user, roles } = info.extra as { user: string; roles: string[] };
+        const profile = profileFor(oauth, roles);
+        if (!profile) {
+          return plain(403, `${user} is signed in but holds none of the roles this server maps to SyteLine access (${oauth.profileMap.map((m) => m.role).join(', ')}).`);
+        }
+        const profileConfig = deps.configForProfile?.(profile) ?? config;
+        if (oauth.syteline === 'forward') {
+          client = await deps.pool.forToken(info.token, { identity: user, config: profileConfig });
+        } else {
+          if (!deps.serviceClient) return plain(500, 'No SyteLine service login is configured (SYTELINE_USERNAME / SYTELINE_PASSWORD).');
+          client = deps.serviceClient.actingAs(user, profileConfig);
+        }
+      } else if (options.auth === 'service') {
         const presented = /^Bearer\s+(.+)$/i.exec(header)?.[1] ?? '';
         if (!presented || !sameSecret(presented, options.apiKey ?? '')) return plain(401, 'A valid API key is required.', challenge);
         client = deps.serviceClient;

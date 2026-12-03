@@ -59,15 +59,20 @@ interface MethodResponse {
 const SESSION_ENDED = /E=SessionDeleted|session has been deleted|session (has )?(expired|timed out)/i;
 const SESSION_LIMIT = /session count limit/i;
 
-export class SytelineClient {
-  private token: string | undefined;
-  private tokenExpiresAt = 0;
-  private tokenRequest: Promise<string> | undefined;
+/** One SyteLine session: its token, and the queue its requests wait in. Shared by clients made with `actingAs`. */
+interface Session {
+  token: string | undefined;
+  tokenExpiresAt: number;
+  tokenRequest: Promise<string> | undefined;
   /**
    * Mongoose ends a session that receives overlapping requests ("[E=SessionDeleted]"), and MCP
    * clients do call tools in parallel, so requests on one session are sent one at a time.
    */
-  private queue: Promise<unknown> = Promise.resolve();
+  queue: Promise<unknown>;
+}
+
+export class SytelineClient {
+  private readonly session: Session;
   /** Who this client acts as, for the audit log: the SyteLine user, or a label for a passed-through token. */
   readonly identity: string;
   /** Where tool calls are recorded, when an audit log is configured. */
@@ -76,14 +81,29 @@ export class SytelineClient {
   constructor(
     readonly config: SytelineConfig,
     private readonly fetchImpl: typeof fetch = globalThis.fetch,
-    options: { identity?: string; audit?: AuditSink } = {}
+    options: { identity?: string; audit?: AuditSink; session?: Session } = {}
   ) {
     this.identity = options.identity ?? config.username ?? 'token';
     this.audit = options.audit;
-    if (config.token) {
-      this.token = config.token;
-      this.tokenExpiresAt = Number.POSITIVE_INFINITY;
-    }
+    this.session = options.session ?? {
+      token: config.token,
+      tokenExpiresAt: config.token ? Number.POSITIVE_INFINITY : 0,
+      tokenRequest: undefined,
+      queue: Promise.resolve()
+    };
+  }
+
+  /**
+   * The same SyteLine session, recorded in the audit log as someone else and held to another
+   * access policy. For a signed-in person using a shared service login: SyteLine sees the service
+   * user, the policy and the audit log see the person.
+   */
+  actingAs(identity: string, config: SytelineConfig): SytelineClient {
+    return new SytelineClient({ ...config, username: this.config.username, password: this.config.password, token: this.config.token }, this.fetchImpl, {
+      identity,
+      audit: this.audit,
+      session: this.session
+    });
   }
 
   /** Builds an absolute URL under the base URL. Keeps the base path (`/IDORequestService/ido`). */
@@ -199,12 +219,12 @@ export class SytelineClient {
         response = await request();
       } else {
         // Wait for the session's earlier requests (whatever their outcome), then hold it until the answer is read.
-        const turn = this.queue.then(async () => {
+        const turn = this.session.queue.then(async () => {
           const r = await request();
           const buffered = new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: r.headers });
           return buffered;
         });
-        this.queue = turn.catch(() => undefined);
+        this.session.queue = turn.catch(() => undefined);
         response = await turn;
       }
     } catch (error) {
@@ -231,17 +251,17 @@ export class SytelineClient {
 
   invalidateToken(): void {
     if (this.config.token) return;
-    this.token = undefined;
-    this.tokenExpiresAt = 0;
+    this.session.token = undefined;
+    this.session.tokenExpiresAt = 0;
   }
 
   private async getToken(): Promise<string> {
-    if (this.token && Date.now() < this.tokenExpiresAt) return this.token;
+    if (this.session.token && Date.now() < this.session.tokenExpiresAt) return this.session.token;
     // Concurrent tool calls share one token request.
-    this.tokenRequest ??= this.fetchToken().finally(() => {
-      this.tokenRequest = undefined;
+    this.session.tokenRequest ??= this.fetchToken().finally(() => {
+      this.session.tokenRequest = undefined;
     });
-    return this.tokenRequest;
+    return this.session.tokenRequest;
   }
 
   /** Gets a session token now, so a wrong login fails here rather than on the first tool call. */
@@ -275,8 +295,8 @@ export class SytelineClient {
     if (!token) {
       throw new SytelineError(`SyteLine returned no token for configuration "${configName}". Check SYTELINE_CONFIG and the credentials.`);
     }
-    this.token = token;
-    this.tokenExpiresAt = Date.now() + this.config.tokenTtlMs;
+    this.session.token = token;
+    this.session.tokenExpiresAt = Date.now() + this.config.tokenTtlMs;
     log(`Acquired a session token for configuration ${configName}`);
     return token;
   }
