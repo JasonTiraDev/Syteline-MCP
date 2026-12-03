@@ -40,6 +40,7 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 
 ## 5. Proof
 
-- [ ] Least-privilege demo user in the sandbox; rerun the showcase without `sa`
+- [ ] Least-privilege demo user in the sandbox; rerun the showcase without `sa` (blocked: the sandbox has no license to assign a module to a new user, tried 2026-12-03; the user was created, refused at sign-in, and removed)
+- [x] Clear error when SyteLine refuses an unlicensed or disabled user
 - [ ] Live tests for every new feature against the sandbox
 - [ ] Update the showcase page with per-user identity and audit log

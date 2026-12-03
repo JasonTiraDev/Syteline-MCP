@@ -255,10 +255,22 @@ export class SytelineClient {
       throw new SytelineError('The SyteLine token was rejected and no SYTELINE_USERNAME/SYTELINE_PASSWORD are set to get a new one.');
     }
     // Header form of the token call, so the password never appears in a URL or access log.
-    const result = await this.json<{ Token?: string } | string>(`token/${encodeURIComponent(configName)}`, {
-      anonymous: true,
-      headers: { username, password, Accept: 'application/json, text/plain' }
-    });
+    let result: { Token?: string } | string;
+    try {
+      result = await this.json<{ Token?: string } | string>(`token/${encodeURIComponent(configName)}`, {
+        anonymous: true,
+        headers: { username, password, Accept: 'application/json, text/plain' }
+      });
+    } catch (error) {
+      // Mongoose gives an unlicensed or disabled user only this generic line.
+      if (error instanceof SytelineError && /contact the system administrator/i.test(error.message)) {
+        throw new SytelineError(
+          `SyteLine refused the sign-in for ${username}. The usual cause is that the user has no license module assigned (User Modules form) or is disabled; ask the SyteLine administrator.`,
+          error.status
+        );
+      }
+      throw error;
+    }
     const token = (typeof result === 'string' ? result : result.Token ?? '').replace(/^"|"$/g, '').trim();
     if (!token) {
       throw new SytelineError(`SyteLine returned no token for configuration "${configName}". Check SYTELINE_CONFIG and the credentials.`);

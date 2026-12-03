@@ -164,3 +164,15 @@ describe('SyteLine sessions', () => {
     assert.equal(fake.tokens(), 2);
   });
 });
+
+describe('sign-in errors', () => {
+  it('explains the generic refusal Mongoose gives an unlicensed user', async () => {
+    const fetchImpl: typeof fetch = async (input) =>
+      String(input).includes('/token/')
+        ? Response.json({ Success: false, Message: 'Please contact the system administrator for further assistance.' })
+        : Response.json({ Items: [] });
+    const client = await connect(fetchImpl);
+    const result = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item'] } });
+    assert.match((result.content as Array<{ text: string }>)[0].text, /no license module assigned/);
+  });
+});
