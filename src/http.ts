@@ -17,15 +17,16 @@ import type { SytelineConfig } from './config.js';
 import { createServer } from './server.js';
 import { SytelineClient, SytelineError } from './syteline/client.js';
 import type { AuditSink } from './audit.js';
-import { createJwtVerifier, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
+import { createJwtVerifier, createTokenExchanger, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
 import { log } from './log.js';
 
 /**
  * How HTTP callers prove who they are:
  * - `user`: HTTP Basic with the caller's own SyteLine login. The server signs in to SyteLine as
  *   that user, so SyteLine applies that user's permissions and stamps their name on changes.
- * - `passthrough`: `Authorization: Bearer <token>` is sent on to SyteLine unchanged. Use behind
- *   Infor API Gateway / ION API, which signs the user in with OAuth and hands the server their token.
+ * - `passthrough`: `Authorization: Bearer <token>` is sent on to SyteLine unchecked. That is "token
+ *   passthrough" in MCP terms, not MCP authorization: only behind a trusted gateway that has already
+ *   signed the user in. Prefer `oauth`.
  * - `service`: one shared SyteLine login from the environment, guarded by SYTELINE_HTTP_API_KEY.
  *   For unattended jobs; everyone shares one identity.
  * - `oauth`: an access token from the site's identity provider, checked here (see oauth.ts). The
@@ -186,12 +187,14 @@ export function createHttpHandler(
     /** The configuration (policy, read-only) for an access profile; oauth mode only. */
     configForProfile?: (profile: string) => SytelineConfig;
     verifier?: import('@modelcontextprotocol/server').OAuthTokenVerifier;
+    exchanger?: (userToken: string, cacheKey: string) => Promise<string>;
   }
 ): (request: Request) => Promise<Response> {
   const oauth = options.oauth;
   const verifier = oauth ? (deps.verifier ?? createJwtVerifier(oauth)) : undefined;
   const metadataUrl = oauth ? getOAuthProtectedResourceMetadataUrl(oauth.publicUrl) : undefined;
   const metadataPath = metadataUrl ? new URL(metadataUrl).pathname : undefined;
+  const exchangeToken = oauth?.exchange ? (deps.exchanger ?? createTokenExchanger(oauth.exchange)) : undefined;
   const mcp = createMcpHandler(
     (ctx) => {
       const client = ctx.authInfo?.extra?.client;
@@ -235,8 +238,14 @@ export function createHttpHandler(
           return plain(403, `${user} is signed in but holds none of the roles this server maps to SyteLine access (${oauth.profileMap.map((m) => m.role).join(', ')}).`);
         }
         const profileConfig = deps.configForProfile?.(profile) ?? config;
-        if (oauth.syteline === 'forward') {
-          client = await deps.pool.forToken(info.token, { identity: user, config: profileConfig });
+        if (oauth.syteline === 'exchange' && exchangeToken) {
+          let sytelineToken: string;
+          try {
+            sytelineToken = await exchangeToken(info.token, hash(info.token));
+          } catch (error) {
+            return bearerAuthChallengeResponse(error, { resourceMetadataUrl: metadataUrl });
+          }
+          client = await deps.pool.forToken(sytelineToken, { identity: user, config: profileConfig });
         } else {
           if (!deps.serviceClient) return plain(500, 'No SyteLine service login is configured (SYTELINE_USERNAME / SYTELINE_PASSWORD).');
           client = deps.serviceClient.actingAs(user, profileConfig);

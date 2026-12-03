@@ -109,9 +109,9 @@ How callers sign in (`SYTELINE_HTTP_AUTH`):
 | Mode | Caller sends | SyteLine sees | Use for |
 |---|---|---|---|
 | `user` (default) | `Authorization: Basic` with their own SyteLine login | that user: their permissions, their name on changes | on-prem, most sites |
-| `passthrough` | `Authorization: Bearer <token>` from Infor API Gateway / ION API (OAuth) or a Mongoose token | that user | CloudSuite, or behind API Gateway |
+| `passthrough` | `Authorization: Bearer <token>`: a Mongoose or ION API token, sent on to SyteLine unchecked | that user | a gateway in front that has already signed the user in (see the note below) |
 | `service` | `Authorization: Bearer <SYTELINE_HTTP_API_KEY>` | the one login in `SYTELINE_USERNAME` | unattended jobs |
-| `oauth` | `Authorization: Bearer <token>` from your identity provider (Entra ID, Okta, Infor OS, Keycloak...), checked by this server | the token's user (`forward`) or a service login (`service`) | single sign-on with role-based access |
+| `oauth` | `Authorization: Bearer <token>` from your identity provider (Entra ID, Okta, Infor OS, Keycloak...), checked by this server | the user, through a token exchange (`exchange`), or a service login (`service`) | single sign-on with role-based access |
 
 ### Single sign-on (OAuth)
 
@@ -125,17 +125,37 @@ SYTELINE_HTTP_PUBLIC_URL=https://mcp.example.com
 SYTELINE_OAUTH_ISSUER=https://login.microsoftonline.com/<tenant>/v2.0
 SYTELINE_OAUTH_AUDIENCE=api://syteline-mcp          # if your provider doesn't use the URL
 SYTELINE_OAUTH_PROFILE_MAP=ERP.Admins=full,ERP.Planners=planner,ERP.OrderDesk=customer-service,ERP.Viewers=read-only
-SYTELINE_OAUTH_SYTELINE=service                       # or forward
+SYTELINE_OAUTH_SYTELINE=service                       # or exchange
 ```
 
 List the strongest role first; the first one a user holds decides. A signed-in user with none of them is refused (403) unless `SYTELINE_OAUTH_DEFAULT_PROFILE` is set.
 
 `SYTELINE_OAUTH_SYTELINE` says how SyteLine is reached:
 
-- **`forward`**: the user's token goes on to SyteLine. Use this when SyteLine trusts the same identity provider (CloudSuite behind ION API / Infor API Gateway). SyteLine then applies the user's own rights, and the profile narrows them further.
+- **`exchange`**: the server trades the user's token at the identity provider for a token SyteLine accepts, and SyteLine applies the user's own rights (the profile narrows them further). It uses RFC 8693 token exchange, or Entra ID's on-behalf-of grant (`SYTELINE_OAUTH_EXCHANGE_GRANT=on-behalf-of`). Set `SYTELINE_OAUTH_EXCHANGE_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`, and `_SCOPE` or `_AUDIENCE` for the SyteLine side (ION API). Exchanged tokens are cached until a minute before they expire. The user's own token is never sent to SyteLine: the MCP specification forbids that ("token passthrough"), because it was issued for this server, not for SyteLine.
 - **`service`** (default): one service login (`SYTELINE_USERNAME`) is shared by everyone, on a single SyteLine session. SyteLine sees the service user. The access profile, the audit log and the assistant's instructions see the person. This is the way to get SSO for an on-premises SyteLine that knows nothing about your identity provider.
 
-Your identity provider has to let the MCP client get a token for this server: register the client, or allow dynamic registration or client ID metadata documents, whichever your provider supports.
+Your identity provider has to let the MCP client get a token for this server: register the client, or allow client ID metadata documents or dynamic registration, whichever your provider supports.
+
+What the server checks, per the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization): a missing or bad token gets `401` with `WWW-Authenticate: Bearer resource_metadata="…"` (and `scope="…"` when `SYTELINE_OAUTH_SCOPES` is set); a token missing a required scope gets `403 insufficient_scope`; the token's `aud` must be this server (with or without a trailing slash); tokens issued for anything else are refused and never passed on.
+
+#### Microsoft Entra ID
+
+1. Register an app for this server (**Expose an API**: set the Application ID URI, e.g. `api://syteline-mcp`, and add a scope such as `access`). In its manifest set `requestedAccessTokenVersion` to `2`, so tokens carry the v2 issuer.
+2. Add **App roles** (`ERP.Viewers`, `ERP.OrderDesk`, ...) and assign users or groups to them in Enterprise applications. Prefer app roles to the `groups` claim: users in many groups get no `groups` claim at all (overage), and the server refuses those tokens with a message saying so.
+3. Settings: `SYTELINE_OAUTH_ISSUER=https://login.microsoftonline.com/<tenant-id>/v2.0`, `SYTELINE_OAUTH_AUDIENCE=api://syteline-mcp,<application-client-id>` (v2 tokens may carry either), `SYTELINE_OAUTH_SCOPES=access` if you want the scope enforced.
+4. Register the MCP client (Claude, VS Code...) as a client app with permission to that scope. Entra ID doesn't offer dynamic registration, so use the client ID in the client's connector settings.
+5. For `exchange`, use `SYTELINE_OAUTH_EXCHANGE_GRANT=on-behalf-of`, the token URL `https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token`, this app's client ID and secret, and the downstream API's scope.
+
+#### Okta
+
+Use a **custom authorization server** (issuer `https://<your-okta-domain>/oauth2/default` or `/oauth2/<id>`); access tokens from the org authorization server (`https://<your-okta-domain>`) are not meant for your own APIs and can't be checked. Its default audience is `api://default`. Add a `groups` claim to access tokens (filtered to your ERP groups) and map those groups in `SYTELINE_OAUTH_PROFILE_MAP`.
+
+#### Infor OS (CloudSuite)
+
+For CloudSuite, two set-ups make sense. **Behind Infor API Gateway**: let the gateway sign users in and front this server, and run it in `passthrough` mode only if the gateway sends a token SyteLine accepts, never on a public address. **Infor OS as the identity provider**: use `oauth` with `exchange` so each user's own SyteLine rights apply. Check your tenant's ION API and API Gateway documentation for the issuer, token endpoint and supported grants; these settings could not be tested here, as the test sandbox is on-premises.
+
+A note on `passthrough`: it hands whatever bearer token arrives to SyteLine. That is what the MCP specification calls token passthrough, and it is not MCP authorization. Use it only where a trusted gateway in front has already authenticated the user, and prefer `oauth`.
 
 Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
 
@@ -166,8 +186,11 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_HTTP_PUBLIC_URL` | | public address of the server; required for `oauth` |
 | `SYTELINE_OAUTH_ISSUER` | | identity provider issuer URL; required for `oauth` |
 | `SYTELINE_OAUTH_PROFILE_MAP`, `SYTELINE_OAUTH_DEFAULT_PROFILE` | | role=profile pairs, strongest first; profile for users with none |
-| `SYTELINE_OAUTH_SYTELINE` | `service` | `service` or `forward` |
-| `SYTELINE_OAUTH_AUDIENCE` | public URL + path | expected `aud` |
+| `SYTELINE_OAUTH_SYTELINE` | `service` | `service` or `exchange` |
+| `SYTELINE_OAUTH_EXCHANGE_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` | | token endpoint and this server's client credentials, for `exchange` |
+| `SYTELINE_OAUTH_EXCHANGE_GRANT` | `token-exchange` | `token-exchange` (RFC 8693) or `on-behalf-of` (Entra ID) |
+| `SYTELINE_OAUTH_EXCHANGE_SCOPE`, `SYTELINE_OAUTH_EXCHANGE_AUDIENCE` | | what to ask for on the SyteLine side |
+| `SYTELINE_OAUTH_AUDIENCE` | public URL + path | accepted `aud` values, comma-separated |
 | `SYTELINE_OAUTH_JWKS_URL` | discovered | signing keys, if discovery isn't available |
 | `SYTELINE_OAUTH_SCOPES` | | scopes every token must carry |
 | `SYTELINE_OAUTH_USER_CLAIM`, `SYTELINE_OAUTH_ROLES_CLAIM` | `preferred_username,upn,email,unique_name,sub`; `roles,groups` | claims to read |

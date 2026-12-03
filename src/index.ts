@@ -48,6 +48,9 @@ if (httpOptions) {
   };
   const handler = createHttpHandler(config, httpOptions, { pool, serviceClient, configForProfile });
   const served = await serveHttp(handler, httpOptions);
+  if (httpOptions.auth === 'passthrough') {
+    log('Passthrough sign-in sends callers\' tokens to SyteLine unchecked. Run it only behind a gateway that has already authenticated them; SYTELINE_HTTP_AUTH=oauth is the MCP-standard choice.');
+  }
   close = served.close;
   const scheme = httpOptions.tlsCert ? 'https' : 'http';
   log(

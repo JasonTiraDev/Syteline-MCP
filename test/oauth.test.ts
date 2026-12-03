@@ -6,7 +6,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { loadConfig, type SytelineConfig } from '../src/config.js';
 import { SytelineClient } from '../src/syteline/client.js';
 import { ClientPool, createHttpHandler, loadHttpOptions, serveHttp } from '../src/http.js';
-import { loadOAuthOptions, profileFor } from '../src/oauth.js';
+import { createTokenExchanger, loadOAuthOptions, profileFor } from '../src/oauth.js';
 import type { AuditRecord } from '../src/audit.js';
 
 const BASE = 'https://erp.example.com/IDORequestService/ido';
@@ -60,8 +60,14 @@ async function start(extra: Record<string, string> = {}) {
   const seen: Array<{ path: string; authorization?: string }> = [];
   const records: AuditRecord[] = [];
   let signIns = 0;
+  const exchanges: URLSearchParams[] = [];
   const fetchImpl: typeof fetch = async (input, init = {}) => {
     const url = new URL(String(input));
+    if (url.href === 'https://idp.example.com/token') {
+      const form = new URLSearchParams(String(init.body));
+      exchanges.push(form);
+      return Response.json({ access_token: `sl-token-${exchanges.length}`, expires_in: 3600 });
+    }
     const headers = (init.headers ?? {}) as Record<string, string>;
     seen.push({ path: url.pathname, authorization: headers.Authorization });
     if (url.pathname.endsWith('/token/SL_TEST')) {
@@ -77,7 +83,8 @@ async function start(extra: Record<string, string> = {}) {
   const configForProfile = (profile: string): SytelineConfig => loadConfig({ ...base, SYTELINE_PROFILE: profile });
   const serviceClient = new SytelineClient(config, fetchImpl, { audit });
   const pool = new ClientPool(config, audit, fetchImpl);
-  const server = await serveHttp(createHttpHandler(config, options, { pool, serviceClient, configForProfile }), options);
+  const exchanger = options.oauth?.exchange ? createTokenExchanger(options.oauth.exchange, fetchImpl) : undefined;
+  const server = await serveHttp(createHttpHandler(config, options, { pool, serviceClient, configForProfile, exchanger }), options);
   const url = new URL(`http://127.0.0.1:${server.port}/mcp`);
   const connect = async (bearer: string) => {
     const client = new Client({ name: 'oauth-test', version: '1.0.0' });
@@ -86,7 +93,7 @@ async function start(extra: Record<string, string> = {}) {
   };
   const raw = (headers: Record<string, string> = {}) =>
     fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: '{}' });
-  return { server, url, seen, records, connect, raw, signIns: () => signIns };
+  return { server, url, seen, records, connect, raw, exchanges, signIns: () => signIns };
 }
 
 const load = { name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item'] } };
@@ -166,15 +173,38 @@ describe('OAuth resource-server mode', () => {
     }
   });
 
-  it('forwards the token to SyteLine in forward mode, never signing in itself', async () => {
-    const t = await start({ SYTELINE_OAUTH_SYTELINE: 'forward' });
+  it('exchanges the user token for a SyteLine token instead of passing it through', async () => {
+    const t = await start({
+      SYTELINE_OAUTH_SYTELINE: 'exchange',
+      SYTELINE_OAUTH_EXCHANGE_TOKEN_URL: 'https://idp.example.com/token',
+      SYTELINE_OAUTH_EXCHANGE_CLIENT_ID: 'mcp-server',
+      SYTELINE_OAUTH_EXCHANGE_CLIENT_SECRET: 'shh',
+      SYTELINE_OAUTH_EXCHANGE_AUDIENCE: 'https://ionapi.example.com'
+    });
     try {
       const jwt = await token({ preferred_username: 'dave', roles: ['erp-admins'] });
       const dave = await t.connect(jwt);
       await dave.callTool(load);
+      await dave.callTool(load);
       assert.equal(t.signIns(), 0);
-      assert.equal(t.seen.at(-1)?.authorization, jwt);
+      assert.equal(t.exchanges.length, 1, 'the exchanged token is cached');
+      assert.equal(t.exchanges[0].get('grant_type'), 'urn:ietf:params:oauth:grant-type:token-exchange');
+      assert.equal(t.exchanges[0].get('subject_token'), jwt);
+      assert.equal(t.exchanges[0].get('audience'), 'https://ionapi.example.com');
+      const sytelineCalls = t.seen.filter((s) => s.path.includes('/load/'));
+      assert.ok(sytelineCalls.length >= 2);
+      assert.ok(sytelineCalls.every((s) => s.authorization === 'sl-token-1'), 'SyteLine never sees the user token');
       assert.equal(t.records[0].user, 'dave');
+    } finally {
+      await t.server.close();
+    }
+  });
+
+  it('accepts the audience with or without a trailing slash', async () => {
+    const t = await start();
+    try {
+      const jwt = await token({ preferred_username: 'erin', roles: ['erp-readers'] }, { audience: `${PUBLIC}/mcp/` });
+      assert.equal((await (await t.connect(jwt)).callTool(load)).isError, undefined);
     } finally {
       await t.server.close();
     }
@@ -186,8 +216,38 @@ describe('OAuth resource-server mode', () => {
     assert.throws(() => loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://idp.example.com', SYTELINE_HTTP_PUBLIC_URL: PUBLIC }, '/mcp'), /PROFILE_MAP/);
     assert.throws(() => loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://idp.example.com', SYTELINE_HTTP_PUBLIC_URL: PUBLIC, SYTELINE_OAUTH_PROFILE_MAP: 'x=root' }, '/mcp'), /role=profile/);
     const options = loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://idp.example.com', SYTELINE_HTTP_PUBLIC_URL: PUBLIC, SYTELINE_OAUTH_PROFILE_MAP: 'Admins=full,Readers=read-only' }, '/mcp');
-    assert.equal(options.audience, `${PUBLIC}/mcp`);
+    assert.deepEqual(options.audience, [`${PUBLIC}/mcp`, `${PUBLIC}/mcp/`]);
+    assert.throws(() => loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://idp.example.com', SYTELINE_HTTP_PUBLIC_URL: PUBLIC, SYTELINE_OAUTH_DEFAULT_PROFILE: 'full', SYTELINE_OAUTH_SYTELINE: 'forward' }, '/mcp'), /service or exchange/);
+    assert.throws(() => loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://idp.example.com', SYTELINE_HTTP_PUBLIC_URL: PUBLIC, SYTELINE_OAUTH_DEFAULT_PROFILE: 'full', SYTELINE_OAUTH_SYTELINE: 'exchange' }, '/mcp'), /EXCHANGE_TOKEN_URL/);
     assert.equal(profileFor(options, ['readers', 'admins']), 'full', 'strongest mapped role wins, case-insensitive');
     assert.equal(profileFor(options, ['nobody']), undefined);
+  });
+});
+
+describe('token exchange grants', () => {
+  it("sends Entra ID's on-behalf-of form", async () => {
+    let form: URLSearchParams | undefined;
+    let auth = '';
+    const exchange = createTokenExchanger(
+      { tokenUrl: 'https://login.example.com/token', clientId: 'mcp', clientSecret: 's', grant: 'on-behalf-of', scope: 'https://ionapi.example.com/.default' },
+      async (_input, init = {}) => {
+        form = new URLSearchParams(String(init.body));
+        auth = (init.headers as Record<string, string>).authorization;
+        return Response.json({ access_token: 'obo', expires_in: 600 });
+      }
+    );
+    assert.equal(await exchange('user-jwt', 'k'), 'obo');
+    assert.equal(form?.get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+    assert.equal(form?.get('assertion'), 'user-jwt');
+    assert.equal(form?.get('requested_token_use'), 'on_behalf_of');
+    assert.equal(auth, `Basic ${Buffer.from('mcp:s').toString('base64')}`);
+  });
+
+  it('reports a refused exchange as an invalid token', async () => {
+    const exchange = createTokenExchanger(
+      { tokenUrl: 'https://login.example.com/token', clientId: 'mcp', clientSecret: 's', grant: 'token-exchange' },
+      async () => Response.json({ error: 'invalid_grant', error_description: 'consent required' }, { status: 400 })
+    );
+    await assert.rejects(exchange('user-jwt', 'k'), /consent required/);
   });
 });
