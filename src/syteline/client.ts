@@ -1,0 +1,252 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { SytelineConfig } from '../config.js';
+import { log } from '../log.js';
+
+/** An error from SyteLine or the network, with a message written for the model to act on. */
+export class SytelineError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+    this.name = 'SytelineError';
+  }
+}
+
+/**
+ * The cancellation signal of the MCP request being handled. Tool handlers run inside
+ * `withRequestSignal`, so a client cancelling a call (or disconnecting) aborts the
+ * SyteLine request it started instead of leaving it running.
+ */
+const requestSignal = new AsyncLocalStorage<AbortSignal | undefined>();
+
+export function withRequestSignal<T>(signal: AbortSignal | undefined, fn: () => T): T {
+  return requestSignal.run(signal, fn);
+}
+
+type QueryValue = string | number | boolean | undefined | null;
+
+export interface RequestOptions {
+  method?: 'GET' | 'POST';
+  query?: Record<string, QueryValue>;
+  /** JSON body; serialized with JSON.stringify. */
+  json?: unknown;
+  /** Raw binary body, sent as application/octet-stream. */
+  binary?: Uint8Array;
+  /** Skip the Authorization header (token and configuration endpoints). */
+  anonymous?: boolean;
+  headers?: Record<string, string>;
+}
+
+export interface BinaryResult {
+  bytes: Uint8Array;
+  contentType: string;
+  fileName?: string;
+}
+
+/** Mongoose methods report failure in-band with `Success: false` and a `Message`. */
+interface MethodResponse {
+  Success?: boolean;
+  Message?: string | null;
+}
+
+/**
+ * Thin client for the Mongoose IDORequestService REST API.
+ * Owns the session token: fetches it on first use, caches it, and refreshes
+ * once on a 401.
+ */
+export class SytelineClient {
+  private token: string | undefined;
+  private tokenExpiresAt = 0;
+  private tokenRequest: Promise<string> | undefined;
+
+  constructor(
+    readonly config: SytelineConfig,
+    private readonly fetchImpl: typeof fetch = globalThis.fetch
+  ) {
+    if (config.token) {
+      this.token = config.token;
+      this.tokenExpiresAt = Number.POSITIVE_INFINITY;
+    }
+  }
+
+  /** Builds an absolute URL under the base URL. Keeps the base path (`/IDORequestService/ido`). */
+  url(path: string, query: Record<string, QueryValue> = {}): URL {
+    const segments = path.replace(/^\/+/, '');
+    const url = new URL(`${this.config.baseUrl}/${segments}`);
+    for (const [key, value] of Object.entries(query)) {
+      if (value === undefined || value === null || value === '') continue;
+      url.searchParams.set(key, String(value));
+    }
+    return url;
+  }
+
+  async json<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+    const response = await this.send(path, { ...options, headers: { Accept: 'application/json', ...options.headers } });
+    const text = await response.text();
+    if (!text) return {} as T;
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // Some endpoints (token, older builds) answer with a bare string.
+      return text as T;
+    }
+    const method = body as MethodResponse;
+    if (method && typeof method === 'object' && method.Success === false) {
+      throw new SytelineError(`SyteLine reported a failure: ${method.Message || 'no message given'}`);
+    }
+    return body as T;
+  }
+
+  async binary(path: string, options: RequestOptions = {}): Promise<BinaryResult> {
+    const response = await this.send(path, { ...options, headers: { Accept: '*/*', ...options.headers } });
+    const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
+    const length = Number(response.headers.get('content-length') ?? 0);
+    if (length > this.config.maxDownloadBytes) {
+      throw new SytelineError(
+        `The file is ${formatBytes(length)}, over the ${formatBytes(this.config.maxDownloadBytes)} download limit (SYTELINE_MAX_DOWNLOAD_MB).`
+      );
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > this.config.maxDownloadBytes) {
+      throw new SytelineError(
+        `The file is ${formatBytes(bytes.byteLength)}, over the ${formatBytes(this.config.maxDownloadBytes)} download limit (SYTELINE_MAX_DOWNLOAD_MB).`
+      );
+    }
+    if (contentType.includes('application/json')) {
+      // Errors and some document payloads come back as JSON even on binary endpoints.
+      const text = new TextDecoder().decode(bytes);
+      try {
+        const body = JSON.parse(text) as MethodResponse;
+        if (body && body.Success === false) {
+          throw new SytelineError(`SyteLine reported a failure: ${body.Message || 'no message given'}`);
+        }
+      } catch (error) {
+        if (error instanceof SytelineError) throw error;
+      }
+    }
+    const disposition = response.headers.get('content-disposition') ?? '';
+    const fileName = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition)?.[1];
+    return { bytes, contentType, fileName: fileName ? decodeURIComponent(fileName) : undefined };
+  }
+
+  private async send(path: string, options: RequestOptions, retried = false): Promise<Response> {
+    const url = this.url(path, options.query);
+    const headers: Record<string, string> = {
+      'X-Infor-MongooseConfig': this.config.configName,
+      ...options.headers
+    };
+    let body: BodyInit | undefined;
+    if (options.json !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(options.json);
+    } else if (options.binary) {
+      headers['Content-Type'] = 'application/octet-stream';
+      body = options.binary as unknown as BodyInit;
+    }
+    if (!options.anonymous) {
+      const token = await this.getToken();
+      headers.Authorization = this.config.authScheme ? `${this.config.authScheme} ${token}` : token;
+    }
+
+    // The token request is shared between calls, so only the caller's own requests follow its cancellation.
+    const cancel = options.anonymous ? undefined : requestSignal.getStore();
+    const timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        method: options.method ?? 'GET',
+        headers,
+        body,
+        signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
+      });
+    } catch (error) {
+      if (cancel?.aborted) throw new SytelineError('The request was cancelled.');
+      if (timeout.aborted) {
+        throw new SytelineError(
+          `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). Narrow the request, for example with a filter or a smaller recordCap.`
+        );
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new SytelineError(`Could not reach SyteLine at ${url.origin}: ${reason}`);
+    }
+
+    if (response.status === 401 && !options.anonymous && !retried && !this.config.token) {
+      log('401 from SyteLine, refreshing the session token');
+      this.invalidateToken();
+      return this.send(path, options, true);
+    }
+    if (!response.ok) {
+      throw await errorFromResponse(response, path);
+    }
+    return response;
+  }
+
+  invalidateToken(): void {
+    if (this.config.token) return;
+    this.token = undefined;
+    this.tokenExpiresAt = 0;
+  }
+
+  private async getToken(): Promise<string> {
+    if (this.token && Date.now() < this.tokenExpiresAt) return this.token;
+    // Concurrent tool calls share one token request.
+    this.tokenRequest ??= this.fetchToken().finally(() => {
+      this.tokenRequest = undefined;
+    });
+    return this.tokenRequest;
+  }
+
+  private async fetchToken(): Promise<string> {
+    const { username, password, configName } = this.config;
+    if (!username || !password) {
+      throw new SytelineError('The SyteLine token was rejected and no SYTELINE_USERNAME/SYTELINE_PASSWORD are set to get a new one.');
+    }
+    // Header form of the token call, so the password never appears in a URL or access log.
+    const result = await this.json<{ Token?: string } | string>(`token/${encodeURIComponent(configName)}`, {
+      anonymous: true,
+      headers: { username, password, Accept: 'application/json, text/plain' }
+    });
+    const token = (typeof result === 'string' ? result : result.Token ?? '').replace(/^"|"$/g, '').trim();
+    if (!token) {
+      throw new SytelineError(`SyteLine returned no token for configuration "${configName}". Check SYTELINE_CONFIG and the credentials.`);
+    }
+    this.token = token;
+    this.tokenExpiresAt = Date.now() + this.config.tokenTtlMs;
+    log(`Acquired a session token for configuration ${configName}`);
+    return token;
+  }
+}
+
+async function errorFromResponse(response: Response, path: string): Promise<SytelineError> {
+  let detail = '';
+  try {
+    const text = await response.text();
+    try {
+      const body = JSON.parse(text) as MethodResponse & { message?: string };
+      detail = body.Message || body.message || text;
+    } catch {
+      detail = text;
+    }
+  } catch {
+    // ignore unreadable bodies
+  }
+  detail = detail.trim().slice(0, 500);
+  const hint =
+    response.status === 401
+      ? ' Authentication failed: check SYTELINE_USERNAME, SYTELINE_PASSWORD and SYTELINE_CONFIG.'
+      : response.status === 404
+        ? ' Check the IDO, method or event name (they are case-sensitive).'
+        : '';
+  return new SytelineError(
+    `SyteLine returned HTTP ${response.status} for ${path.split('?')[0]}.${detail ? ` ${detail}` : ''}${hint}`,
+    response.status
+  );
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}

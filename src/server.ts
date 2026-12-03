@@ -1,0 +1,65 @@
+import { McpServer } from '@modelcontextprotocol/server';
+import type { SytelineConfig } from './config.js';
+import { SytelineClient } from './syteline/client.js';
+import { registerReadTools } from './tools/read.js';
+import { registerWriteTools } from './tools/write.js';
+import { registerFileTools } from './tools/files.js';
+import { registerResources } from './resources.js';
+import { registerPrompts } from './prompts.js';
+
+export const SERVER_NAME = 'syteline-mcp-server';
+export const SERVER_VERSION = '2.1.0';
+
+// A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
+const ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#1f4e79"/>' +
+  '<path d="M16 18h24M16 28h18M16 38h12" stroke="#fff" stroke-width="5" stroke-linecap="round"/>' +
+  '<circle cx="45" cy="44" r="9" fill="none" stroke="#9fd3ff" stroke-width="5"/></svg>';
+const ICON = { src: `data:image/svg+xml;base64,${Buffer.from(ICON_SVG).toString('base64')}`, mimeType: 'image/svg+xml', sizes: ['any'] };
+
+const INSTRUCTIONS = `Tools for a SyteLine / CloudSuite Industrial ERP through its Mongoose IDO REST API.
+The server signs in by itself; there is no login step.
+
+Working with IDOs:
+- Data lives in IDO collections. Standard ones are prefixed SL: SLItems, SLItemwhses, SLCustomers, SLVendors, SLCos (order headers), SLCoitems (order lines), SLPos, SLPoitems, SLJobs, SLJobmatls, SLItemLocs. IDO and property names are case-sensitive.
+- Unsure of property names? Call syteline_get_ido_info before querying.
+- syteline_load_collection takes a SQL WHERE fragment over property names. Quote strings with single quotes, use 1/0 for flags and 'YYYY-MM-DD' for dates.
+- Ask only for the properties you need and page with the bookmark rather than raising recordCap.
+- IDO descriptions are also available as resources (syteline://ido/{ido}), and the prompts customer_order_review and item_snapshot cover common lookups.
+
+Changing data:
+- Load the row first. syteline_update_collection needs each row's _ItemId to update or delete it.
+- Writes run IDO business logic, as if the user saved the form. Confirm with the user before deleting, changing many rows, or calling a method or event you are unsure about.`;
+
+export interface CreateServerOptions {
+  /** Override the client, e.g. with a mocked fetch in tests. */
+  client?: SytelineClient;
+}
+
+export function createServer(config: SytelineConfig, options: CreateServerOptions = {}): McpServer {
+  const client = options.client ?? new SytelineClient(config);
+  const server = new McpServer(
+    {
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
+      title: 'SyteLine ERP',
+      description: 'Query and update Infor SyteLine / CloudSuite Industrial through the Mongoose IDO REST API.',
+      websiteUrl: 'https://github.com/JasonTiraDev/Syteline-MCP',
+      icons: [ICON]
+    },
+    {
+      capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
+      instructions: config.readOnly
+        ? `${INSTRUCTIONS}\n\nThis server is in read-only mode (SYTELINE_READ_ONLY); tools that change data are not available.`
+        : INSTRUCTIONS
+    }
+  );
+
+  registerReadTools(server, client);
+  registerFileTools(server, client, { includeWrites: !config.readOnly });
+  if (!config.readOnly) registerWriteTools(server, client);
+  registerResources(server, client);
+  registerPrompts(server, client);
+
+  return server;
+}
