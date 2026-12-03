@@ -1,0 +1,81 @@
+{
+  "manifest_version": "0.3",
+  "name": "syteline-mcp-server",
+  "display_name": "SyteLine ERP",
+  "version": "2.1.0",
+  "description": "Ask Infor SyteLine / CloudSuite Industrial about orders, stock and late lines, and update it, through the Mongoose IDO REST API.",
+  "long_description": "Connects Claude to SyteLine (CloudSuite Industrial) through the Mongoose IDO REST API. Business tools answer common questions in one call (order status, stock and availability with an earliest-promise date, late orders); generic tools query and update any IDO, call methods, fire events and handle attached documents. Signs in as your own SyteLine user, so SyteLine's permissions apply. Optional read-only mode, role profiles, write approval and an audit log.",
+  "author": { "name": "Jason Tira", "url": "https://github.com/JasonTiraDev" },
+  "repository": { "type": "git", "url": "https://github.com/JasonTiraDev/Syteline-MCP" },
+  "homepage": "https://github.com/JasonTiraDev/Syteline-MCP",
+  "license": "MIT",
+  "keywords": ["syteline", "cloudsuite industrial", "infor", "erp", "mongoose", "ido"],
+  "server": {
+    "type": "node",
+    "entry_point": "dist/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/dist/index.js"],
+      "env": {
+        "SYTELINE_BASE_URL": "${user_config.base_url}",
+        "SYTELINE_CONFIG": "${user_config.config}",
+        "SYTELINE_USERNAME": "${user_config.username}",
+        "SYTELINE_PASSWORD": "${user_config.password}",
+        "SYTELINE_PROFILE": "${user_config.profile}",
+        "SYTELINE_CONFIRM_WRITES": "${user_config.confirm_writes}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "syteline_order_status", "description": "Where an order is: lines, shipped, late, stock" },
+    { "name": "syteline_stock_check", "description": "Stock by warehouse, demand, supply and when a quantity can be promised" },
+    { "name": "syteline_late_orders", "description": "Past-due order lines with totals by customer and item" },
+    { "name": "syteline_load_collection", "description": "Query any IDO" },
+    { "name": "syteline_get_ido_info", "description": "Describe an IDO's properties" },
+    { "name": "syteline_list_configurations", "description": "List Mongoose configurations" },
+    { "name": "syteline_list_documents", "description": "List documents attached to a row" },
+    { "name": "syteline_download_document", "description": "Download an attached document" },
+    { "name": "syteline_download_file", "description": "Download a binary property" },
+    { "name": "syteline_update_collection", "description": "Insert, update or delete rows" },
+    { "name": "syteline_invoke_method", "description": "Call an IDO method" },
+    { "name": "syteline_fire_event", "description": "Fire an AES event" },
+    { "name": "syteline_upload_document", "description": "Attach a document to a row" },
+    { "name": "syteline_upload_file", "description": "Replace a binary property" }
+  ],
+  "prompts": [
+    { "name": "customer_order_review", "description": "Review a customer's open orders", "arguments": ["customer"], "text": "Review the open orders for SyteLine customer ${arguments.customer}." },
+    { "name": "item_snapshot", "description": "Item setup, stock, demand and supply", "arguments": ["item"], "text": "Give me a snapshot of SyteLine item ${arguments.item}." }
+  ],
+  "tools_generated": false,
+  "user_config": {
+    "base_url": {
+      "type": "string",
+      "title": "IDO Request Service URL",
+      "description": "Ends in /IDORequestService/ido, e.g. https://erp.example.com/IDORequestService/ido",
+      "required": true
+    },
+    "config": {
+      "type": "string",
+      "title": "Configuration",
+      "description": "Mongoose configuration (site), e.g. SL_PROD",
+      "required": true
+    },
+    "username": { "type": "string", "title": "SyteLine user", "description": "Your own SyteLine login; its permissions apply.", "required": true },
+    "password": { "type": "string", "title": "Password", "description": "Stored in your system keychain.", "sensitive": true, "required": true },
+    "profile": {
+      "type": "string",
+      "title": "Profile",
+      "description": "full, read-only, customer-service or planner. Start with read-only.",
+      "default": "read-only",
+      "required": false
+    },
+    "confirm_writes": {
+      "type": "boolean",
+      "title": "Ask before every change",
+      "description": "Claude asks you to approve each write before it runs.",
+      "default": true,
+      "required": false
+    }
+  },
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20.3.0" } }
+}

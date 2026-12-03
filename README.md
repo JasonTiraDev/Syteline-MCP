@@ -1,18 +1,20 @@
 # SyteLine MCP Server
 
-An [MCP](https://modelcontextprotocol.io) server that lets AI assistants query and update a SyteLine / CloudSuite Industrial ERP through the Mongoose IDO REST API (`IDORequestService`).
+An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer questions about, and work in, an Infor SyteLine / CloudSuite Industrial ERP through the Mongoose IDO REST API (`IDORequestService`).
 
-- Built on the MCP TypeScript SDK v2. It speaks the stateless 2026-07-28 protocol and older (2025) clients.
-- Signs in on its own from environment variables. Credentials never pass through the model.
-- Read tools are marked read-only, so clients can auto-approve them. Write tools are marked destructive, so clients ask first.
-- Read-only mode (`SYTELINE_READ_ONLY=true`) removes every tool that writes. Confirm mode (`SYTELINE_CONFIRM_WRITES=true`) makes every write ask the user first.
-- Cancelling a tool call in the client stops the SyteLine request behind it.
+- **Answers, not just tables.** "Where is order 3971?", "Can we ship 50 FA-20000 this week?" and "What's late for Gilmore?" are each one tool call, with SyteLine's quirks (right-justified keys, line statuses, item-level job allocations) handled for you. Generic tools cover every other IDO, method, event and attached document.
+- **Each person acts as themselves.** Over HTTP, users sign in with their own SyteLine login, or Infor API Gateway / ION API passes their OAuth token through, so SyteLine's own permissions apply and changes carry their name.
+- **Safe to hand write access to.** Read-only mode, role profiles, allow and deny lists for IDOs, methods and events, a cap on rows per write, approval before every change, and a JSON-lines audit log of who asked for what.
+- **Runs anywhere.** One-click Claude Desktop extension, `npx`, Docker, or from source. Speaks the stateless 2026-07-28 MCP protocol and older (2025) clients, over stdio or Streamable HTTP.
 
 ## Tools
 
 | Tool | What it does | Kind |
 |---|---|---|
-| `syteline_load_collection` | Query rows from an IDO with filter, sort, paging | read |
+| `syteline_order_status` | An order's header, customer, credit hold, every line with shipped, remaining, late and stock at its warehouse. Find it by order number (or its last digits) or customer PO | read |
+| `syteline_stock_check` | An item's stock by warehouse, open order demand, PO and job supply, a dated availability projection, and the earliest date a quantity can be promised | read |
+| `syteline_late_orders` | Past-due open order lines, most overdue first, with totals by customer and item; narrow by customer, item, warehouse, or look ahead N days | read |
+| `syteline_load_collection` | Query rows from any IDO with filter, sort, paging | read |
 | `syteline_get_ido_info` | Describe an IDO's properties, keys and sub-collections | read |
 | `syteline_list_configurations` | List Mongoose configuration names | read |
 | `syteline_list_documents` | List documents attached to a row | read |
@@ -24,7 +26,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants query a
 | `syteline_upload_document` | Attach a document to a row | write |
 | `syteline_upload_file` | Replace a binary property | write |
 
-Results come back as structured content (with an output schema) and as JSON text. Errors come back as `isError` results with a message saying what to fix. A method that returns a non-zero code is reported as an error with SyteLine's message.
+Read tools are marked read-only so clients can auto-approve them; write tools are marked destructive so clients ask first. Results come back as structured content and as JSON text. Errors come back as `isError` results that say what to fix.
 
 ## Resources and prompts
 
@@ -35,34 +37,31 @@ Results come back as structured content (with an output schema) and as JSON text
 | `customer_order_review` prompt | Summarize a customer's open orders and lines. The customer number completes from SLCustomers. |
 | `item_snapshot` prompt | Setup, stock by warehouse, and open demand and supply for an item. The item completes from SLItems. |
 
-The prompts only read data. Resource results carry a 10-minute cache hint.
+## Install
 
-## Setup
+Pick one. All need a SyteLine IDO Request Service URL (ends in `/IDORequestService/ido`) and a Mongoose configuration name.
 
-Requires Node.js 20.3 or later.
+### Claude Desktop, one click
+
+Build the extension with `npm run bundle` (from a source checkout, below) and open the resulting `syteline-mcp-server.mcpb`. Claude Desktop asks for the URL, configuration, your SyteLine login (the password goes to your system keychain), a profile (default `read-only`) and whether to approve every change (default on).
+
+### Any MCP client, local (stdio)
+
+From source (Node.js 20.3 or later):
 
 ```bash
-npm install
-npm run build
+git clone https://github.com/JasonTiraDev/Syteline-MCP && cd Syteline-MCP && npm install && npm run build
 ```
 
-Configure with environment variables, either in a `.env` file (see [.env.example](.env.example)) or in your MCP client's config:
+Then point your client at `node /path/to/Syteline-MCP/dist/index.js` with the environment variables below. Examples:
 
-| Variable | Required | Default | Notes |
-|---|---|---|---|
-| `SYTELINE_BASE_URL` | yes | | e.g. `https://erp.example.com/IDORequestService/ido`. On-prem servers often serve plain `http://`, which works too (`BASE_URL` also accepted) |
-| `SYTELINE_CONFIG` | yes | `SL_PROD` | Mongoose configuration name |
-| `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | yes* | | *or `SYTELINE_TOKEN` |
-| `SYTELINE_READ_ONLY` | | `false` | `true` hides all write tools |
-| `SYTELINE_CONFIRM_WRITES` | | `false` | `true` asks the user to approve each write. Needs a client that supports elicitation; others get an error instead of the write |
-| `SYTELINE_DEFAULT_RECORD_CAP` | | `100` | rows per query when none is given |
-| `SYTELINE_MAX_RECORD_CAP` | | `1000` | upper limit per query |
-| `SYTELINE_TOKEN_TTL_MINUTES` | | `20` | token refresh interval |
-| `SYTELINE_TIMEOUT_SECONDS` | | `60` | per request |
-| `SYTELINE_MAX_DOWNLOAD_MB` | | `10` | largest file download |
-| `SYTELINE_AUTH_SCHEME` | | none | prefix for the `Authorization` header, if a gateway needs one |
+**Claude Code**
 
-### Claude Desktop / Claude Code
+```bash
+claude mcp add syteline -e SYTELINE_BASE_URL=https://erp.example.com/IDORequestService/ido -e SYTELINE_CONFIG=SL_PROD -e SYTELINE_USERNAME=jdoe -e SYTELINE_PASSWORD=... -e SYTELINE_PROFILE=read-only -- node /path/to/Syteline-MCP/dist/index.js
+```
+
+**Claude Desktop, Cursor (`.cursor/mcp.json`), and other `mcpServers` clients**
 
 ```json
 {
@@ -73,15 +72,105 @@ Configure with environment variables, either in a `.env` file (see [.env.example
       "env": {
         "SYTELINE_BASE_URL": "https://erp.example.com/IDORequestService/ido",
         "SYTELINE_CONFIG": "SL_PROD",
-        "SYTELINE_USERNAME": "svc_mcp",
-        "SYTELINE_PASSWORD": "..."
+        "SYTELINE_USERNAME": "jdoe",
+        "SYTELINE_PASSWORD": "...",
+        "SYTELINE_PROFILE": "read-only"
       }
     }
   }
 }
 ```
 
-Use a SyteLine user with only the permissions the assistant should have. Start with `SYTELINE_READ_ONLY=true` until you trust the setup.
+**VS Code (`.vscode/mcp.json`)**: the same block under `"servers"` instead of `"mcpServers"`, with `"type": "stdio"`.
+
+Settings can also live in a `.env` file next to `package.json` (see [.env.example](.env.example)).
+
+### Shared server for a team (Streamable HTTP)
+
+Run one server; every user connects to `https://<host>/mcp` and signs in as themselves.
+
+```bash
+docker build -t syteline-mcp .
+docker run -d -p 3000:3000 \
+  -e SYTELINE_BASE_URL=https://erp.example.com/IDORequestService/ido \
+  -e SYTELINE_CONFIG=SL_PROD \
+  -e SYTELINE_HTTP_ALLOWED_HOSTS=mcp.example.com \
+  -e SYTELINE_HTTP_ALLOW_INSECURE=true \
+  -e SYTELINE_AUDIT_LOG=stderr \
+  syteline-mcp
+```
+
+`SYTELINE_HTTP_ALLOW_INSECURE=true` is for a container behind a TLS proxy (nginx, a cloud load balancer, IIS ARR). To terminate TLS in the server instead, mount a certificate and set `SYTELINE_HTTP_TLS_CERT` and `SYTELINE_HTTP_TLS_KEY`. Without one or the other the server refuses to listen off localhost, so logins never cross the network in clear text. Without Docker: `node dist/index.js --http`. `GET /health` answers `{"status":"ok"}`.
+
+Clients then add it as a remote server, for example `claude mcp add --transport http syteline https://mcp.example.com/mcp --header "Authorization: Basic <base64 user:password>"`, or as a custom connector in claude.ai.
+
+How callers sign in (`SYTELINE_HTTP_AUTH`):
+
+| Mode | Caller sends | SyteLine sees | Use for |
+|---|---|---|---|
+| `user` (default) | `Authorization: Basic` with their own SyteLine login | that user: their permissions, their name on changes | on-prem, most sites |
+| `passthrough` | `Authorization: Bearer <token>` from Infor API Gateway / ION API (OAuth) or a Mongoose token | that user | CloudSuite, or behind API Gateway |
+| `service` | `Authorization: Bearer <SYTELINE_HTTP_API_KEY>` | the one login in `SYTELINE_USERNAME` | unattended jobs |
+
+Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
+
+## Configuration
+
+| Variable | Default | Notes |
+|---|---|---|
+| `SYTELINE_BASE_URL` | required | e.g. `https://erp.example.com/IDORequestService/ido`. Plain `http://` on-prem works too (`BASE_URL` also accepted) |
+| `SYTELINE_CONFIG` | `SL_PROD` | Mongoose configuration name |
+| `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | | stdio and `service` mode. Or `SYTELINE_TOKEN` for a pre-issued token |
+| `SYTELINE_PROFILE` | `full` | `full`, `read-only`, `customer-service`, `planner` (see below) |
+| `SYTELINE_READ_ONLY` | `false` | `true` hides every write tool |
+| `SYTELINE_CONFIRM_WRITES` | `false` | `true` asks the user to approve each write. Needs a client that supports elicitation; others get an error instead of the write |
+| `SYTELINE_ALLOW_IDOS`, `SYTELINE_DENY_IDOS` | all; deny `UserNames,UserPasswords*,*Password*,*Credential*,*Secret*` | comma lists, `*` wildcards, case-insensitive; deny wins |
+| `SYTELINE_WRITE_IDOS` | all | IDOs that writes may target |
+| `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*` |
+| `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
+| `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
+| `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
+| `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
+| `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
+| `SYTELINE_TIMEOUT_SECONDS` | `60` | per request |
+| `SYTELINE_MAX_DOWNLOAD_MB` | `10` | largest file download |
+| `SYTELINE_AUTH_SCHEME` | none | prefix for the `Authorization` header, if a gateway needs one |
+| `SYTELINE_TRANSPORT` | `stdio` | `http` (same as `--http`) |
+| `SYTELINE_HTTP_HOST`, `SYTELINE_HTTP_PORT`, `SYTELINE_HTTP_PATH` | `127.0.0.1`, `3000`, `/mcp` | |
+| `SYTELINE_HTTP_AUTH` | `user` | `user`, `passthrough`, `service` |
+| `SYTELINE_HTTP_API_KEY` | | required for `service` |
+| `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
+| `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
+| `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |
+
+### Profiles
+
+| Profile | Reads | Writes | Methods | Events |
+|---|---|---|---|---|
+| `full` | everything but the deny list | everything | all | all |
+| `read-only` | everything but the deny list | none (write tools hidden) | none | none |
+| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` |
+| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` |
+
+Explicit `SYTELINE_*` lists override the profile's. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
+
+### Audit log
+
+One JSON line per tool call:
+
+```json
+{"time":"2026-12-03T13:00:11.745Z","user":"jdoe","tool":"syteline_update_collection","args":{"ido":"SLItems","changes":[...]},"outcome":"ok","approved":true,"ms":596}
+```
+
+`outcome` is `ok`, `error`, `denied` (policy), `declined` (the user said no) or `awaiting_approval`. Passwords, tokens and secrets are redacted; file content is replaced by its size; long values are cut to 500 characters.
+
+## Hardening checklist
+
+1. Give the assistant a SyteLine user (or each person their own) with only the permissions it needs. The policy narrows further; it cannot widen.
+2. Start with `SYTELINE_PROFILE=read-only`. Move to a role profile, and keep `SYTELINE_CONFIRM_WRITES=true`, once you trust the setup.
+3. Turn on `SYTELINE_AUDIT_LOG` and ship it to your log system.
+4. Over HTTP: TLS always, `SYTELINE_HTTP_ALLOWED_HOSTS` set to your host name, `user` or `passthrough` sign-in rather than `service`, and a long random `SYTELINE_HTTP_API_KEY` if you do use `service`.
+5. Never commit `.env`. The Docker image and desktop bundle leave it out.
 
 ## Development
 
@@ -90,10 +179,11 @@ npm run dev        # run from source with tsx
 npm test           # in-memory MCP client tests against a mocked SyteLine
 npm run typecheck
 npm run inspect    # MCP Inspector against the built server
+npm run bundle     # build syteline-mcp-server.mcpb
 node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)
 ```
 
-`src/syteline/client.ts` holds all HTTP, auth and error handling. Tools live in `src/tools/` (`read.ts`, `write.ts`, `files.ts`). `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection.
+`src/syteline/client.ts` holds all HTTP, auth and error handling, and sends a session's requests one at a time (Mongoose ends a session that gets overlapping requests). Tools live in `src/tools/` (`business.ts`, `read.ts`, `write.ts`, `files.ts`); the access policy is `src/policy.ts`, the audit log `src/audit.ts`, the HTTP transport `src/http.ts`. `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection. [ROADMAP.md](ROADMAP.md) tracks what's next.
 
 ## License
 

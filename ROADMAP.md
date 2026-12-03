@@ -31,11 +31,12 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 
 ## 4. Packaging and reach
 
-- [ ] Dockerfile for the HTTP server
-- [ ] Desktop extension bundle (.mcpb) for one-click Claude Desktop install
+- [x] Dockerfile for the HTTP server (built and run live against the sandbox)
+- [x] Desktop extension bundle (.mcpb) for one-click Claude Desktop install (`npm run bundle`, validated, run live)
 - [ ] Publish to npm (needs Jason's npm account)
-- [ ] MCP registry `server.json`; fix the outdated LobeHub listing
-- [ ] README: install paths, client setup (Claude Desktop, Claude Code, claude.ai connector, Cursor, VS Code), hardening guide
+- [x] MCP registry `server.json` (validated against the 2025-12-11 schema)
+- [ ] Publish to the MCP registry after npm; fix the outdated LobeHub listing
+- [x] README: install paths, client setup (Claude Desktop, Claude Code, claude.ai connector, Cursor, VS Code), hardening guide
 
 ## 5. Proof
 

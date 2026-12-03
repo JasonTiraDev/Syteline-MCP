@@ -188,7 +188,7 @@ export function createHttpHandler(
 
   return async (request) => {
     const url = new URL(request.url);
-    if (url.pathname === '/health') return plain(200, 'ok');
+    if (url.pathname === '/health') return Response.json({ status: 'ok' });
     if (url.pathname !== options.path) return plain(404, `Not found. The MCP endpoint is ${options.path}.`);
     const rejected = hostHeaderValidationResponse(request, options.allowedHosts) ?? originValidationResponse(request, options.allowedOrigins);
     if (rejected) return rejected;
