@@ -56,10 +56,18 @@ interface MethodResponse {
  * Owns the session token: fetches it on first use, caches it, and refreshes
  * once on a 401.
  */
+const SESSION_ENDED = /E=SessionDeleted|session has been deleted|session (has )?(expired|timed out)/i;
+const SESSION_LIMIT = /session count limit/i;
+
 export class SytelineClient {
   private token: string | undefined;
   private tokenExpiresAt = 0;
   private tokenRequest: Promise<string> | undefined;
+  /**
+   * Mongoose ends a session that receives overlapping requests ("[E=SessionDeleted]"), and MCP
+   * clients do call tools in parallel, so requests on one session are sent one at a time.
+   */
+  private queue: Promise<unknown> = Promise.resolve();
   /** Who this client acts as, for the audit log: the SyteLine user, or a label for a passed-through token. */
   readonly identity: string;
   /** Where tool calls are recorded, when an audit log is configured. */
@@ -89,7 +97,7 @@ export class SytelineClient {
     return url;
   }
 
-  async json<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  async json<T = unknown>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
     const response = await this.send(path, { ...options, headers: { Accept: 'application/json', ...options.headers } });
     const text = await response.text();
     if (!text) return {} as T;
@@ -102,7 +110,20 @@ export class SytelineClient {
     }
     const method = body as MethodResponse;
     if (method && typeof method === 'object' && method.Success === false) {
-      throw new SytelineError(`SyteLine reported a failure: ${method.Message || 'no message given'}`);
+      const message = method.Message || 'no message given';
+      // An administrator, an idle timeout or a license sweep can end the session while the token
+      // still looks valid; Mongoose then answers 200 with this message. Sign in again once.
+      if (SESSION_ENDED.test(message) && !options.anonymous && !retried && !this.config.token) {
+        log('SyteLine ended the session, signing in again');
+        this.invalidateToken();
+        return this.json<T>(path, options, true);
+      }
+      if (SESSION_LIMIT.test(message)) {
+        throw new SytelineError(
+          `SyteLine refused a new session for ${this.identity}: the user's session limit is reached. Close the user's other sessions (Session Management form) or wait for idle ones to expire, then try again.`
+        );
+      }
+      throw new SytelineError(`SyteLine reported a failure: ${message}`);
     }
     return body as T;
   }
@@ -160,18 +181,35 @@ export class SytelineClient {
 
     // The token request is shared between calls, so only the caller's own requests follow its cancellation.
     const cancel = options.anonymous ? undefined : requestSignal.getStore();
-    const timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
+    // The timeout starts when the request is sent, not while it waits its turn.
+    let timeout: AbortSignal | undefined;
     let response: Response;
     try {
-      response = await this.fetchImpl(url, {
-        method: options.method ?? 'GET',
-        headers,
-        body,
-        signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
-      });
+      const request = () => {
+        if (cancel?.aborted) throw new Error('cancelled');
+        timeout = AbortSignal.timeout(this.config.requestTimeoutMs);
+        return this.fetchImpl(url, {
+          method: options.method ?? 'GET',
+          headers,
+          body,
+          signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
+        });
+      };
+      if (options.anonymous) {
+        response = await request();
+      } else {
+        // Wait for the session's earlier requests (whatever their outcome), then hold it until the answer is read.
+        const turn = this.queue.then(async () => {
+          const r = await request();
+          const buffered = new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: r.headers });
+          return buffered;
+        });
+        this.queue = turn.catch(() => undefined);
+        response = await turn;
+      }
     } catch (error) {
       if (cancel?.aborted) throw new SytelineError('The request was cancelled.');
-      if (timeout.aborted) {
+      if (timeout?.aborted) {
         throw new SytelineError(
           `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). Narrow the request, for example with a filter or a smaller recordCap.`
         );

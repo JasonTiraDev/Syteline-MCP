@@ -6,27 +6,28 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 
 ## 1. Identity and access
 
-- [ ] HTTP transport (Streamable HTTP, 2026-07-28 and 2025 clients) next to stdio
-- [ ] Per-user SyteLine identity over HTTP: bearer pass-through (ION API / API Gateway) and per-user SyteLine sign-in (on-prem)
-- [ ] Service mode over HTTP protected by an API key, for unattended jobs
-- [ ] Host and Origin checks; refuse non-TLS binds off localhost unless told to
+- [x] HTTP transport (Streamable HTTP, 2026-07-28 and 2025 clients) next to stdio
+- [x] Per-user SyteLine identity over HTTP: bearer pass-through (ION API / API Gateway) and per-user SyteLine sign-in (on-prem)
+- [x] Service mode over HTTP protected by an API key, for unattended jobs
+- [x] Host and Origin checks; refuse non-TLS binds off localhost unless told to
 - [ ] OAuth resource-server mode: validate IdP tokens (JWKS) and map users to SyteLine users
 - [ ] Register behind Infor API Gateway as a Non-Infor suite MCP server and test from Claude Desktop and an Infor GenAI agent
 
 ## 2. Guardrails
 
-- [ ] Access policy: allow and deny lists for IDOs, write IDOs, methods and events (wildcards)
-- [ ] Cap rows per write call
-- [ ] Role profiles (read-only, customer service, planner, admin) as presets of the policy
-- [ ] Audit log: one JSON line per tool call with user, tool, redacted arguments, outcome, approval and timing
+- [x] Access policy: allow and deny lists for IDOs, write IDOs, methods and events (wildcards)
+- [x] Cap rows per write call
+- [x] Role profiles (read-only, customer service, planner, admin) as presets of the policy
+- [x] Audit log: one JSON line per tool call with user, tool, redacted arguments, outcome, approval and timing
 - [ ] Hide sensitive properties (e.g. cost) per profile
 
 ## 3. Business-level tools
 
-- [ ] `syteline_order_status`: a customer's or order's open lines, late lines and what has shipped
-- [ ] `syteline_stock_check`: an item's stock by warehouse, open demand and open supply, with a coverage answer
-- [ ] `syteline_late_orders`: past-due open lines across customers, grouped by item and customer
-- [ ] Keep the generic tools for anything else
+- [x] `syteline_order_status`: a customer's or order's open lines, late lines and what has shipped
+- [x] `syteline_stock_check`: an item's stock by warehouse, open demand and open supply, with a coverage answer
+- [x] `syteline_late_orders`: past-due open lines across customers, grouped by item and customer
+- [x] Keep the generic tools for anything else
+- [x] Send requests on one SyteLine session one at a time (Mongoose deletes a session that gets overlapping requests, found live) and sign in again when SyteLine ends a session
 
 ## 4. Packaging and reach
 
