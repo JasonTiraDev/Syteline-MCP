@@ -269,6 +269,12 @@ The server itself defaults to the `full` profile so existing setups keep working
 4. Over HTTP: TLS always, `SYTELINE_HTTP_ALLOWED_HOSTS` set to your host name, `oauth`, `user` or `passthrough` sign-in rather than `service`, and a long random `SYTELINE_HTTP_API_KEY` if you do use `service`.
 5. Never commit `.env`. The Docker image and desktop bundle leave it out.
 
+## Docs
+
+- [Quickstart](docs/QUICKSTART.md): build it, add it to Claude Desktop or Claude Code, and prompts to try.
+- [Overview](docs/overview.html): a plain-English page about what it does, for sharing.
+- [Showcase](docs/showcase.html): ten SyteLine jobs run live against Infor's demo company.
+
 ## Development
 
 ```bash
