@@ -20,7 +20,7 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Cap rows per write call
 - [x] Role profiles (read-only, customer service, planner, admin) as presets of the policy
 - [x] Audit log: one JSON line per tool call with user, tool, redacted arguments, outcome, approval and timing
-- [ ] Hide sensitive properties (e.g. cost) per profile
+- [x] Hide sensitive properties (e.g. cost) per profile: dropped from requests and results, refused in filters, sorts and writes (tested live)
 
 ## 3. Business-level tools
 

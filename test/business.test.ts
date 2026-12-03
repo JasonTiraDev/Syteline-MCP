@@ -176,3 +176,82 @@ describe('sign-in errors', () => {
     assert.match((result.content as Array<{ text: string }>)[0].text, /no license module assigned/);
   });
 });
+
+describe('hidden properties', () => {
+  function recorder() {
+    const calls: Array<{ path: string; properties: string | null; body?: string }> = [];
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith('/token/SL_TEST')) return Response.json({ Token: 'tok' });
+      calls.push({ path: url.pathname, properties: url.searchParams.get('properties'), body: init?.body ? String(init.body) : undefined });
+      if (url.pathname.includes('/info/')) {
+        return Response.json({ Keys: ['Item'], Properties: [{ Name: 'Item' }, { Name: 'UnitCost' }, { Name: 'Description' }] });
+      }
+      if (url.pathname.includes('/update/')) {
+        return Response.json({ RefreshItems: [{ Properties: [{ Name: 'Item', Value: 'BIKE' }, { Name: 'UnitCost', Value: '12.5' }] }] });
+      }
+      if (url.pathname.endsWith('/SLCoitems') || url.pathname.endsWith('/SLCos') || url.pathname.endsWith('/SLItemwhses')) {
+        const ido = decodeURIComponent(url.pathname.split('/').pop()!);
+        return Response.json({ Items: (DATA[ido] ?? []).map((r) => ({ ...r })), MoreRowsExist: false });
+      }
+      return Response.json({ Items: [{ Item: 'BIKE', UnitCost: '12.5', Description: 'Bike' }], MoreRowsExist: false });
+    };
+    return { calls, fetchImpl };
+  }
+  const hide = { SYTELINE_HIDE_PROPERTIES: '*Cost*,SLCoitems.Price' };
+
+  it('never asks for a hidden property and strips it if SyteLine sends it anyway', async () => {
+    const fake = recorder();
+    const client = await connect(fake.fetchImpl, hide);
+    const result = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item', 'UnitCost'] } });
+    assert.equal(fake.calls[0].properties, 'Item');
+    assert.equal(JSON.stringify(result.structuredContent).includes('UnitCost'), false);
+    const star = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['*'] } });
+    assert.equal(JSON.stringify(star.structuredContent).includes('12.5'), false);
+  });
+
+  it('refuses a filter or sort on a hidden property, so its value cannot be inferred', async () => {
+    const fake = recorder();
+    const client = await connect(fake.fetchImpl, hide);
+    for (const args of [{ filter: 'UnitCost > 10' }, { orderBy: 'UnitCost DESC' }]) {
+      const result = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item'], ...args } });
+      assert.equal(result.isError, true);
+      assert.match((result.content as Array<{ text: string }>)[0].text, /SLItems\.UnitCost is hidden/);
+    }
+    // A quoted literal that merely contains the word is fine.
+    const ok = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item'], filter: "Description = 'UnitCost'" } });
+    assert.equal(ok.isError, undefined);
+    assert.equal(fake.calls.length, 1);
+  });
+
+  it('hides the property from IDO info and refuses writes to it', async () => {
+    const fake = recorder();
+    const client = await connect(fake.fetchImpl, { ...hide, SYTELINE_PROFILE: 'full', SYTELINE_CONFIRM_WRITES: 'false' });
+    const info = await client.callTool({ name: 'syteline_get_ido_info', arguments: { ido: 'SLItems' } });
+    assert.equal(JSON.stringify(info.structuredContent).includes('UnitCost'), false);
+    const write = await client.callTool({
+      name: 'syteline_update_collection',
+      arguments: { ido: 'SLItems', changes: [{ action: 'update', itemId: 'x', properties: { UnitCost: '1' } }] }
+    });
+    assert.equal(write.isError, true);
+    assert.match((write.content as Array<{ text: string }>)[0].text, /UnitCost is hidden/);
+    assert.equal(fake.calls.filter((c) => c.path.includes('/update/')).length, 0);
+  });
+
+  it('business tools leave out money figures when the order price is hidden', async () => {
+    const fake = recorder();
+    const client = await connect(fake.fetchImpl, hide);
+    const result = await client.callTool({ name: 'syteline_order_status', arguments: { order: 'DC00003971', asOf: '2024-01-10' } });
+    const text = JSON.stringify(result.structuredContent);
+    assert.equal(result.isError, undefined, text);
+    assert.equal(/unitPrice|openValue|"value"/.test(text), false);
+    assert.match(text, /late, partly shipped/);
+  });
+
+  it('the customer-service profile hides cost by default', async () => {
+    const fake = recorder();
+    const client = await connect(fake.fetchImpl, { SYTELINE_PROFILE: 'customer-service' });
+    await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item', 'UnitCost'] } });
+    assert.equal(fake.calls[0].properties, 'Item');
+  });
+});

@@ -15,6 +15,8 @@ export interface AccessPolicy {
   allowEvents: Matcher;
   /** Most rows one syteline_update_collection call may change. */
   maxWriteRows: number;
+  /** Properties never read, filtered on or written: "Prop" or "IDO.Prop" patterns. */
+  hideProperties: Matcher;
   /** A short description for logs and the server instructions, or undefined when nothing is restricted. */
   summary?: string;
 }
@@ -54,6 +56,8 @@ export const PROFILES: Record<string, Partial<Record<PolicyEnvKey, string>> & { 
   // Order desk: read everything, attach documents and update order headers and lines.
   'customer-service': {
     SYTELINE_WRITE_IDOS: 'SLCos,SLCoitems,SLCustomers',
+    // Prices yes, costs and margins no.
+    SYTELINE_HIDE_PROPERTIES: '*Cost*,*Margin*',
     SYTELINE_ALLOW_METHODS: '',
     SYTELINE_ALLOW_EVENTS: 'ue_*'
   },
@@ -70,7 +74,8 @@ type PolicyEnvKey =
   | 'SYTELINE_DENY_IDOS'
   | 'SYTELINE_WRITE_IDOS'
   | 'SYTELINE_ALLOW_METHODS'
-  | 'SYTELINE_ALLOW_EVENTS';
+  | 'SYTELINE_ALLOW_EVENTS'
+  | 'SYTELINE_HIDE_PROPERTIES';
 
 export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number): AccessPolicy {
   const profileName = env.SYTELINE_PROFILE?.trim() || 'full';
@@ -89,14 +94,16 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number): Access
     writeIdos: matcher(pick('SYTELINE_WRITE_IDOS')),
     allowMethods: methods === undefined ? matcher(undefined) : matcher(methods, false),
     allowEvents: events === undefined ? matcher(undefined) : matcher(events, false),
-    maxWriteRows
+    maxWriteRows,
+    hideProperties: matcher(pick('SYTELINE_HIDE_PROPERTIES'), false)
   };
   const parts = [
     profileName !== 'full' ? `profile ${profileName}` : '',
     policy.allowIdos.patterns.length ? `IDOs ${policy.allowIdos.patterns.join(', ')}` : '',
     policy.writeIdos.patterns.length ? `writes to ${policy.writeIdos.patterns.join(', ')}` : '',
     methods !== undefined ? `methods ${policy.allowMethods.patterns.join(', ') || 'none'}` : '',
-    events !== undefined ? `events ${policy.allowEvents.patterns.join(', ') || 'none'}` : ''
+    events !== undefined ? `events ${policy.allowEvents.patterns.join(', ') || 'none'}` : '',
+    policy.hideProperties.patterns.length ? `hidden properties ${policy.hideProperties.patterns.join(', ')}` : ''
   ].filter(Boolean);
   policy.summary = parts.length ? parts.join('; ') : undefined;
   return policy;
@@ -140,3 +147,14 @@ export const WRITE_TOOLS = new Set([
   'syteline_upload_document',
   'syteline_upload_file'
 ]);
+
+/** Whether a property of an IDO is hidden by the policy ("Prop" or "IDO.Prop" patterns). */
+export function isHidden(policy: AccessPolicy, ido: string, property: string): boolean {
+  return policy.hideProperties.patterns.length > 0 && (policy.hideProperties.test(property) || policy.hideProperties.test(`${ido}.${property}`));
+}
+
+/** Property names used in a filter or sort expression, ignoring quoted strings. */
+export function referencedProperties(expression: string | undefined): string[] {
+  if (!expression) return [];
+  return expression.replace(/'(?:[^']|'')*'/g, ' ').match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? [];
+}

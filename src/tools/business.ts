@@ -1,7 +1,20 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { SytelineError, type SytelineClient } from '../syteline/client.js';
-import { policyRefusal } from '../policy.js';
+import { isHidden, policyRefusal, type AccessPolicy } from '../policy.js';
+
+const PRICE_FIELDS = new Set(['unitPrice', 'value', 'openValue', 'lateValue']);
+/** When the profile hides SLCoitems.Price, drop the money figures rather than report them as 0. */
+export function withoutHiddenPrices<T>(policy: AccessPolicy | undefined, result: T): T {
+  if (!policy || !isHidden(policy, 'SLCoitems', 'Price')) return result;
+  const strip = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(strip)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(Object.entries(v).filter(([k]) => !PRICE_FIELDS.has(k)).map(([k, x]) => [k, strip(x)]))
+        : v;
+  return strip(result) as T;
+}
 import { guarded, normalizeItems, ok } from './common.js';
 
 /**
@@ -194,7 +207,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       });
 
       const open = outLines.filter((l) => l.remaining > 0 && (l.lineStat === 'O' || l.lineStat === 'P'));
-      return ok({
+      return ok(withoutHiddenPrices(client.config.policy, {
         found: true,
         asOf,
         order: {
@@ -221,7 +234,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
         },
         lines: outLines,
         truncated
-      });
+      }));
     })
   );
 
@@ -485,7 +498,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       const byCustomer = group('customer');
       const names = await customerNames(client, byCustomer.slice(0, 100).map((c) => c.key));
       const late = lines.filter((l) => l.daysLate > 0);
-      return ok({
+      return ok(withoutHiddenPrices(client.config.policy, {
         asOf,
         dueBy: cutoff,
         summary: {
@@ -499,7 +512,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
         byItem: group('item').slice(0, 25).map(({ key, ...t }) => ({ item: key, ...t })),
         lines: lines.slice(0, limit).map((l) => ({ ...l, customerName: names.get(l.customer) })),
         truncated: truncated || lines.length > limit
-      });
+      }));
     })
   );
 }

@@ -174,6 +174,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*` |
 | `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
 | `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
+| `SYTELINE_HIDE_PROPERTIES` | none (`customer-service`: `*Cost*,*Margin*`) | properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
@@ -201,14 +202,25 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 
 ### Profiles
 
-| Profile | Reads | Writes | Methods | Events |
-|---|---|---|---|---|
-| `full` | everything but the deny list | everything | all | all |
-| `read-only` | everything but the deny list | none (write tools hidden) | none | none |
-| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` |
-| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` |
+| Profile | Reads | Writes | Methods | Events | Hidden |
+|---|---|---|---|---|---|
+| `full` | everything but the deny list | everything | all | all | none |
+| `read-only` | everything but the deny list | none (write tools hidden) | none | none | none |
+| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | cost and margin |
+| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | none |
 
 Explicit `SYTELINE_*` lists override the profile's. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
+
+### Hidden properties
+
+`SYTELINE_HIDE_PROPERTIES` keeps fields such as cost, margin or price away from the assistant entirely, for example `*Cost*,*Margin*,SLCoitems.Price`. It applies under every tool, resource and completion:
+
+- a hidden property is dropped from the properties asked for, and stripped from rows, write results and IDO descriptions if SyteLine returns it anyway (including `*` queries and custom load methods);
+- a filter or sort that names one is refused, so its value can't be worked out by narrowing a query;
+- a write or file upload or download that touches one is refused;
+- the business tools leave out money figures when `SLCoitems.Price` is hidden, rather than report them as 0.
+
+IDO methods (`syteline_invoke_method`) return whatever the method returns; keep methods that expose hidden data off the allow list. Like the rest of the policy this sits on top of SyteLine's own security, which remains the place to hide a field from a user everywhere.
 
 ### Audit log
 

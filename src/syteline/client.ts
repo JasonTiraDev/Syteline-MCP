@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SytelineConfig } from '../config.js';
 import { log } from '../log.js';
 import type { AuditSink } from '../audit.js';
+import { isHidden, referencedProperties } from '../policy.js';
 
 /** An error from SyteLine or the network, with a message written for the model to act on. */
 export class SytelineError extends Error {
@@ -118,6 +119,7 @@ export class SytelineClient {
   }
 
   async json<T = unknown>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
+    options = this.guardHidden(path, options);
     const response = await this.send(path, { ...options, headers: { Accept: 'application/json', ...options.headers } });
     const text = await response.text();
     if (!text) return {} as T;
@@ -145,10 +147,73 @@ export class SytelineClient {
       }
       throw new SytelineError(`SyteLine reported a failure: ${message}`);
     }
-    return body as T;
+    return this.stripHidden(path, body) as T;
+  }
+
+  /**
+   * Hidden properties (SYTELINE_HIDE_PROPERTIES, or the profile's) are enforced here, under every
+   * tool, resource and completion: they are dropped from what is asked for and from what comes
+   * back, and a filter, sort or write that names one is refused, so a value can't be inferred.
+   */
+  private guardHidden(path: string, options: RequestOptions): RequestOptions {
+    const policy = this.config.policy;
+    if (!policy?.hideProperties.patterns.length) return options;
+    const [kind, rawIdo] = path.split('/');
+    const ido = decodeURIComponent(rawIdo ?? '');
+    const refuse = (property: string, what: string) =>
+      new SytelineError(`${ido}.${property} is hidden by this server's access policy, so it can't be ${what}. Tell the user; an administrator can change SYTELINE_HIDE_PROPERTIES.`);
+    const query = { ...(options.query ?? {}) };
+    if (kind === 'load') {
+      for (const name of [...referencedProperties(String(query.filter ?? '')), ...referencedProperties(String(query.orderBy ?? ''))]) {
+        if (isHidden(policy, ido, name)) throw refuse(name, 'used in a filter or sort');
+      }
+      if (typeof query.properties === 'string' && query.properties.trim() !== '*') {
+        const kept = query.properties.split(',').filter((p) => !isHidden(policy, ido, p.trim()));
+        if (!kept.length) throw refuse(query.properties, 'read');
+        query.properties = kept.join(',');
+      }
+      return { ...options, query };
+    }
+    if (kind === 'file' && typeof query.property === 'string' && isHidden(policy, ido, query.property)) throw refuse(query.property, 'read');
+    if (kind === 'update') {
+      const changes = (options.json as { Changes?: Array<{ Properties?: Array<{ Name: string }> }> } | undefined)?.Changes ?? [];
+      for (const change of changes) for (const p of change.Properties ?? []) if (isHidden(policy, ido, p.Name)) throw refuse(p.Name, 'changed');
+    }
+    return options;
+  }
+
+  private stripHidden(path: string, body: unknown): unknown {
+    const policy = this.config.policy;
+    if (!policy?.hideProperties.patterns.length || !body || typeof body !== 'object') return body;
+    const [kind, rawIdo] = path.split('/');
+    const ido = decodeURIComponent(rawIdo ?? '');
+    const hidden = (name: unknown) => typeof name === 'string' && isHidden(policy, ido, name);
+    const cleanRow = (row: unknown): unknown =>
+      Array.isArray(row)
+        ? row.filter((pair) => !(pair && typeof pair === 'object' && hidden((pair as { Name?: unknown }).Name)))
+        : row && typeof row === 'object'
+          ? Object.fromEntries(Object.entries(row).filter(([k]) => !hidden(k)))
+          : row;
+    const b = body as Record<string, unknown>;
+    if (kind === 'load' && Array.isArray(b.Items)) return { ...b, Items: b.Items.map(cleanRow) };
+    if (kind === 'info' && Array.isArray(b.Properties)) {
+      return { ...b, Properties: b.Properties.filter((p) => !hidden((p as { Name?: unknown })?.Name)) };
+    }
+    if (kind === 'update' && Array.isArray(b.RefreshItems)) {
+      return {
+        ...b,
+        RefreshItems: b.RefreshItems.map((item) =>
+          item && typeof item === 'object' && Array.isArray((item as { Properties?: unknown }).Properties)
+            ? { ...item, Properties: cleanRow((item as { Properties: unknown[] }).Properties) }
+            : cleanRow(item)
+        )
+      };
+    }
+    return body;
   }
 
   async binary(path: string, options: RequestOptions = {}): Promise<BinaryResult> {
+    options = this.guardHidden(path, options);
     const response = await this.send(path, { ...options, headers: { Accept: '*/*', ...options.headers } });
     const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
     const length = Number(response.headers.get('content-length') ?? 0);
