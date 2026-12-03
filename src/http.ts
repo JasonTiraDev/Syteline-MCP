@@ -1,0 +1,275 @@
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
+import { readFileSync } from 'node:fs';
+import { Readable } from 'node:stream';
+import {
+  createMcpHandler,
+  hostHeaderValidationResponse,
+  localhostAllowedHostnames,
+  localhostAllowedOrigins,
+  originValidationResponse
+} from '@modelcontextprotocol/server';
+import type { SytelineConfig } from './config.js';
+import { createServer } from './server.js';
+import { SytelineClient, SytelineError } from './syteline/client.js';
+import type { AuditSink } from './audit.js';
+import { log } from './log.js';
+
+/**
+ * How HTTP callers prove who they are:
+ * - `user`: HTTP Basic with the caller's own SyteLine login. The server signs in to SyteLine as
+ *   that user, so SyteLine applies that user's permissions and stamps their name on changes.
+ * - `passthrough`: `Authorization: Bearer <token>` is sent on to SyteLine unchanged. Use behind
+ *   Infor API Gateway / ION API, which signs the user in with OAuth and hands the server their token.
+ * - `service`: one shared SyteLine login from the environment, guarded by SYTELINE_HTTP_API_KEY.
+ *   For unattended jobs; everyone shares one identity.
+ */
+export type HttpAuthMode = 'user' | 'passthrough' | 'service';
+
+export interface HttpOptions {
+  port: number;
+  host: string;
+  path: string;
+  auth: HttpAuthMode;
+  apiKey?: string;
+  allowedHosts: string[];
+  allowedOrigins: string[];
+  tlsCert?: string;
+  tlsKey?: string;
+}
+
+export function loadHttpOptions(env: NodeJS.ProcessEnv): HttpOptions {
+  const auth = (env.SYTELINE_HTTP_AUTH?.trim() || 'user') as HttpAuthMode;
+  if (!['user', 'passthrough', 'service'].includes(auth)) {
+    throw new Error(`SYTELINE_HTTP_AUTH must be user, passthrough or service, got "${auth}".`);
+  }
+  const port = Number.parseInt(env.SYTELINE_HTTP_PORT ?? '3000', 10);
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error(`SYTELINE_HTTP_PORT is not a valid port: "${env.SYTELINE_HTTP_PORT}"`);
+  const host = env.SYTELINE_HTTP_HOST?.trim() || '127.0.0.1';
+  const list = (value: string | undefined) => (value ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+  const options: HttpOptions = {
+    port,
+    host,
+    path: env.SYTELINE_HTTP_PATH?.trim() || '/mcp',
+    auth,
+    apiKey: env.SYTELINE_HTTP_API_KEY || undefined,
+    allowedHosts: [...localhostAllowedHostnames(), ...list(env.SYTELINE_HTTP_ALLOWED_HOSTS)],
+    allowedOrigins: [...localhostAllowedOrigins(), ...list(env.SYTELINE_HTTP_ALLOWED_ORIGINS)],
+    tlsCert: env.SYTELINE_HTTP_TLS_CERT || undefined,
+    tlsKey: env.SYTELINE_HTTP_TLS_KEY || undefined
+  };
+  if (auth === 'service' && !options.apiKey) {
+    throw new Error('SYTELINE_HTTP_AUTH=service needs SYTELINE_HTTP_API_KEY, so only your callers can use the shared login.');
+  }
+  if (Boolean(options.tlsCert) !== Boolean(options.tlsKey)) {
+    throw new Error('Set both SYTELINE_HTTP_TLS_CERT and SYTELINE_HTTP_TLS_KEY, or neither.');
+  }
+  const loopback = ['127.0.0.1', '::1', 'localhost'].includes(host);
+  if (!loopback && !options.tlsCert && !/^(1|true|yes)$/i.test(env.SYTELINE_HTTP_ALLOW_INSECURE ?? '')) {
+    throw new Error(
+      `Refusing to serve plain HTTP on ${host}: logins and tokens would cross the network unencrypted. Set SYTELINE_HTTP_TLS_CERT and SYTELINE_HTTP_TLS_KEY, put a TLS proxy in front and set SYTELINE_HTTP_ALLOW_INSECURE=true, or bind to 127.0.0.1.`
+    );
+  }
+  return options;
+}
+
+const hash = (...parts: string[]) => createHash('sha256').update(parts.join('\u0000')).digest('hex');
+
+/** A name for a bearer token in the audit log: the user claim if it is a JWT, else a fingerprint. */
+export function bearerIdentity(token: string): string {
+  const [, payload] = token.split('.');
+  if (payload) {
+    try {
+      const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
+      const name = claims.upn ?? claims.preferred_username ?? claims.email ?? claims.unique_name ?? claims.sub;
+      if (typeof name === 'string' && name) return name;
+    } catch {
+      // not a JWT
+    }
+  }
+  return `bearer:${hash(token).slice(0, 12)}`;
+}
+
+interface Entry {
+  client: SytelineClient;
+  lastUsed: number;
+}
+
+/**
+ * Hands out one SytelineClient per caller identity, so each user's SyteLine session
+ * token is cached and reused, and idle ones are dropped.
+ */
+export class ClientPool {
+  private readonly entries = new Map<string, Entry>();
+
+  constructor(
+    private readonly config: SytelineConfig,
+    private readonly audit: AuditSink | undefined,
+    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    private readonly maxEntries = 500
+  ) {}
+
+  get size(): number {
+    return this.entries.size;
+  }
+
+  /** A client signed in as this SyteLine user. Throws a SytelineError (status 401) when the login is wrong. */
+  async forUser(username: string, password: string): Promise<SytelineClient> {
+    const key = `u:${hash(username.toLowerCase(), password)}`;
+    return this.get(key, async () => {
+      const client = new SytelineClient({ ...this.config, username, password, token: undefined }, this.fetchImpl, { identity: username, audit: this.audit });
+      await client.signIn();
+      return client;
+    });
+  }
+
+  /** A client that sends this caller's token on to SyteLine as it is. */
+  async forToken(token: string): Promise<SytelineClient> {
+    return this.get(`t:${hash(token)}`, async () =>
+      new SytelineClient({ ...this.config, username: undefined, password: undefined, token }, this.fetchImpl, {
+        identity: bearerIdentity(token),
+        audit: this.audit
+      })
+    );
+  }
+
+  private async get(key: string, make: () => Promise<SytelineClient>): Promise<SytelineClient> {
+    const now = Date.now();
+    for (const [k, entry] of this.entries) {
+      if (now - entry.lastUsed > this.config.tokenTtlMs) this.entries.delete(k);
+    }
+    const found = this.entries.get(key);
+    if (found) {
+      found.lastUsed = now;
+      return found.client;
+    }
+    const client = await make();
+    if (this.entries.size >= this.maxEntries) {
+      const oldest = [...this.entries.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
+      if (oldest) this.entries.delete(oldest[0]);
+    }
+    this.entries.set(key, { client, lastUsed: now });
+    return client;
+  }
+}
+
+function plain(status: number, message: string, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify({ error: message }), { status, headers: { 'content-type': 'application/json', ...headers } });
+}
+
+function sameSecret(a: string, b: string): boolean {
+  const x = Buffer.from(hash(a));
+  const y = Buffer.from(hash(b));
+  return timingSafeEqual(x, y);
+}
+
+/**
+ * The web-standard request handler: checks Host and Origin, works out who is calling,
+ * and serves MCP with a server bound to that caller's SyteLine client.
+ */
+export function createHttpHandler(
+  config: SytelineConfig,
+  options: HttpOptions,
+  deps: { pool: ClientPool; serviceClient?: SytelineClient }
+): (request: Request) => Promise<Response> {
+  const mcp = createMcpHandler(
+    (ctx) => {
+      const client = ctx.authInfo?.extra?.client;
+      if (!(client instanceof SytelineClient)) throw new Error('No SyteLine client for this request.');
+      return createServer(client.config, { client });
+    },
+    { onerror: (error) => log('HTTP transport error', error) }
+  );
+  const challenge =
+    options.auth === 'user'
+      ? { 'www-authenticate': 'Basic realm="SyteLine", charset="UTF-8"' }
+      : { 'www-authenticate': 'Bearer realm="SyteLine"' };
+
+  return async (request) => {
+    const url = new URL(request.url);
+    if (url.pathname === '/health') return plain(200, 'ok');
+    if (url.pathname !== options.path) return plain(404, `Not found. The MCP endpoint is ${options.path}.`);
+    const rejected = hostHeaderValidationResponse(request, options.allowedHosts) ?? originValidationResponse(request, options.allowedOrigins);
+    if (rejected) return rejected;
+
+    const header = request.headers.get('authorization') ?? '';
+    let client: SytelineClient | undefined;
+    try {
+      if (options.auth === 'service') {
+        const presented = /^Bearer\s+(.+)$/i.exec(header)?.[1] ?? '';
+        if (!presented || !sameSecret(presented, options.apiKey ?? '')) return plain(401, 'A valid API key is required.', challenge);
+        client = deps.serviceClient;
+      } else if (options.auth === 'passthrough') {
+        const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim();
+        if (!token) return plain(401, 'Send your SyteLine or ION API token as Authorization: Bearer <token>.', challenge);
+        client = await deps.pool.forToken(token);
+      } else {
+        const basic = /^Basic\s+(.+)$/i.exec(header)?.[1];
+        const decoded = basic ? Buffer.from(basic, 'base64').toString('utf8') : '';
+        const split = decoded.indexOf(':');
+        if (split <= 0) return plain(401, 'Sign in with your SyteLine user name and password (HTTP Basic).', challenge);
+        client = await deps.pool.forUser(decoded.slice(0, split), decoded.slice(split + 1));
+      }
+    } catch (error) {
+      if (error instanceof SytelineError && (error.status === 401 || /token|credential|authentic/i.test(error.message))) {
+        return plain(401, 'SyteLine did not accept that login.', challenge);
+      }
+      log('Sign-in failed', error);
+      return plain(502, `Could not reach SyteLine to sign in: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!client) return plain(500, 'No SyteLine client is configured for this mode.');
+    return mcp.fetch(request, { authInfo: { token: 'syteline', clientId: client.identity, scopes: [], extra: { client } } });
+  };
+}
+
+/** Adapts the web-standard handler to node:http. */
+function nodeListener(handler: (request: Request) => Promise<Response>, secure: boolean) {
+  return async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const controller = new AbortController();
+      res.on('close', () => controller.abort());
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers)) {
+        if (Array.isArray(value)) value.forEach((v) => headers.append(key, v));
+        else if (value !== undefined) headers.set(key, value);
+      }
+      const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+      const request = new Request(`${secure ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}${req.url ?? '/'}`, {
+        method: req.method,
+        headers,
+        body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
+        signal: controller.signal,
+        // @ts-expect-error Node's fetch needs duplex for streamed bodies
+        duplex: hasBody ? 'half' : undefined
+      });
+      const response = await handler(request);
+      res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+      if (!response.body) return res.end();
+      for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
+        res.write(chunk);
+      }
+      res.end();
+    } catch (error) {
+      log('HTTP request failed', error);
+      if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Internal error' }));
+    }
+  };
+}
+
+export function serveHttp(handler: (request: Request) => Promise<Response>, options: HttpOptions): Promise<{ close: () => Promise<void>; port: number }> {
+  const secure = Boolean(options.tlsCert);
+  const listener = nodeListener(handler, secure);
+  const server = secure
+    ? createHttpsServer({ cert: readFileSync(options.tlsCert!), key: readFileSync(options.tlsKey!) }, listener)
+    : createHttpServer(listener);
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, options.host, () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address ? address.port : options.port;
+      resolve({ port, close: () => new Promise((done) => server.close(() => done())) });
+    });
+  });
+}

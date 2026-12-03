@@ -47,7 +47,12 @@ function boolFromEnv(env: NodeJS.ProcessEnv, name: string): boolean {
   return /^(1|true|yes|on)$/i.test(env[name]?.trim() ?? '');
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig {
+export interface LoadConfigOptions {
+  /** False when callers bring their own SyteLine identity (HTTP user or passthrough mode). */
+  requireCredentials?: boolean;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadConfigOptions = {}): SytelineConfig {
   const baseUrl = env.SYTELINE_BASE_URL ?? env.BASE_URL;
   if (!baseUrl) {
     throw new Error(
@@ -64,7 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig
   const token = env.SYTELINE_TOKEN || undefined;
   const username = env.SYTELINE_USERNAME || undefined;
   const password = env.SYTELINE_PASSWORD || undefined;
-  if (!token && !(username && password)) {
+  if ((options.requireCredentials ?? true) && !token && !(username && password)) {
     throw new Error('Set SYTELINE_USERNAME and SYTELINE_PASSWORD (or SYTELINE_TOKEN) so the server can authenticate.');
   }
 

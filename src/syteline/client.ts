@@ -206,6 +206,11 @@ export class SytelineClient {
     return this.tokenRequest;
   }
 
+  /** Gets a session token now, so a wrong login fails here rather than on the first tool call. */
+  async signIn(): Promise<void> {
+    await this.getToken();
+  }
+
   private async fetchToken(): Promise<string> {
     const { username, password, configName } = this.config;
     if (!username || !password) {

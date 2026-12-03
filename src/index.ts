@@ -3,31 +3,53 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { loadConfig } from './config.js';
+import { loadConfig, type SytelineConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
 import { SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
 import { createAuditSink } from './audit.js';
+import { ClientPool, createHttpHandler, loadHttpOptions, serveHttp, type HttpOptions } from './http.js';
 
 // Load .env from the package root, quietly: dotenv's banner would go to stdout.
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 dotenv.config({ path: path.join(packageRoot, '.env'), quiet: true });
 
-let config;
+const useHttp = process.argv.includes('--http') || process.env.SYTELINE_TRANSPORT?.trim().toLowerCase() === 'http';
+
+let config: SytelineConfig;
+let httpOptions: HttpOptions | undefined;
 try {
-  config = loadConfig();
+  httpOptions = useHttp ? loadHttpOptions(process.env) : undefined;
+  config = loadConfig(process.env, { requireCredentials: !httpOptions || httpOptions.auth === 'service' });
 } catch (error) {
   log(`Configuration error: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }
 
-// One client for the process so every connection shares the cached session token.
-const client = new SytelineClient(config, globalThis.fetch, { audit: createAuditSink(config.auditLog) });
-const handle = serveStdio(() => createServer(config, { client }));
-log(`${SERVER_NAME} v${SERVER_VERSION} on stdio, ${config.baseUrl} (${config.configName})${config.readOnly ? ', read-only' : ''}`);
+const audit = createAuditSink(config.auditLog);
+const policyNote = `${config.readOnly ? ', read-only' : ''}${config.policy.summary ? `, policy: ${config.policy.summary}` : ''}${config.auditLog ? `, audit: ${config.auditLog}` : ''}`;
+let close: () => Promise<void>;
+
+if (httpOptions) {
+  const pool = new ClientPool(config, audit);
+  const serviceClient = httpOptions.auth === 'service' ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
+  const handler = createHttpHandler(config, httpOptions, { pool, serviceClient });
+  const served = await serveHttp(handler, httpOptions);
+  close = served.close;
+  const scheme = httpOptions.tlsCert ? 'https' : 'http';
+  log(
+    `${SERVER_NAME} v${SERVER_VERSION} on ${scheme}://${httpOptions.host}:${served.port}${httpOptions.path} (${httpOptions.auth} sign-in), ${config.baseUrl} (${config.configName})${policyNote}`
+  );
+} else {
+  // One client for the process so every connection shares the cached session token.
+  const client = new SytelineClient(config, globalThis.fetch, { audit });
+  const handle = serveStdio(() => createServer(config, { client }));
+  close = () => handle.close();
+  log(`${SERVER_NAME} v${SERVER_VERSION} on stdio, ${config.baseUrl} (${config.configName})${policyNote}`);
+}
 
 const shutdown = async () => {
-  await handle.close();
+  await close();
   process.exit(0);
 };
 process.on('SIGINT', shutdown);
