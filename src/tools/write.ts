@@ -53,7 +53,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_update_collection', async ({ ido, changes, refresh }, ctx) => {
+    guarded(client, 'syteline_update_collection', async ({ ido, changes, refresh }, ctx) => {
       const counts = (['insert', 'update', 'delete'] as const)
         .map((action) => [action, changes.filter((c) => c.action === action).length] as const)
         .filter(([, n]) => n > 0)
@@ -106,7 +106,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_invoke_method', async ({ ido, method, parameters }, ctx) => {
+    guarded(client, 'syteline_invoke_method', async ({ ido, method, parameters }, ctx) => {
       const pending = confirmWrite(
         server,
         client.config.confirmWrites,
@@ -158,7 +158,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
       }),
       annotations: WRITES
     },
-    guarded('syteline_fire_event', async ({ eventName, parameters }, ctx) => {
+    guarded(client, 'syteline_fire_event', async ({ eventName, parameters }, ctx) => {
       const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Allow SyteLine to fire the event ${eventName}?`);
       if (pending) return pending;
       const result = await client.json<{ Parameters?: Array<{ Name: string; Value: unknown }> }>(

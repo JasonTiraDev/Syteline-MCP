@@ -49,9 +49,15 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
     },
     {
       capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
-      instructions: config.readOnly
-        ? `${INSTRUCTIONS}\n\nThis server is in read-only mode (SYTELINE_READ_ONLY); tools that change data are not available.`
-        : INSTRUCTIONS
+      instructions: [
+        INSTRUCTIONS,
+        config.readOnly ? 'This server is in read-only mode; tools that change data are not available.' : '',
+        config.policy.summary
+          ? `An access policy limits what you can use (${config.policy.summary}). A refusal from it is final; tell the user rather than working around it.`
+          : ''
+      ]
+        .filter(Boolean)
+        .join('\n\n')
     }
   );
 

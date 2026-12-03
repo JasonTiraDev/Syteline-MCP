@@ -1,6 +1,7 @@
 import { ResourceTemplate } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
 import { withRequestSignal, type SytelineClient } from './syteline/client.js';
+import { policyRefusal } from './policy.js';
 import { COMMON_IDOS, describeIdo, lookupValues } from './syteline/ido.js';
 
 const IDO_NAME = /^[A-Za-z0-9_.]+$/;
@@ -43,6 +44,8 @@ export function registerResources(server: McpServer, client: SytelineClient): vo
     async (uri, { ido }, ctx) => {
       const name = String(Array.isArray(ido) ? ido[0] : ido);
       if (!IDO_NAME.test(name)) throw new Error(`"${name}" is not a valid IDO name.`);
+      const refusal = policyRefusal(client.config.policy, 'syteline_get_ido_info', { ido: name });
+      if (refusal) throw new Error(refusal);
       const info = await withRequestSignal(ctx?.mcpReq?.signal, () => describeIdo(client, name));
       return { contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(info, null, 2) }] };
     }

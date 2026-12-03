@@ -66,7 +66,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: z.object({ count: z.number(), documents: z.array(z.record(z.string(), z.unknown())) }),
       annotations: READ_ONLY
     },
-    guarded('syteline_list_documents', async (args) => {
+    guarded(client, 'syteline_list_documents', async (args) => {
       const result = await client.json<{ Documents?: Array<Record<string, unknown>> }>('docobj/list', {
         query: { ido: args.ido, rowPointer: args.rowPointer, docName: args.docName, docExt: args.docExt }
       });
@@ -89,7 +89,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: fileSummary,
       annotations: READ_ONLY
     },
-    guarded('syteline_download_document', async (args) => {
+    guarded(client, 'syteline_download_document', async (args) => {
       const which = [args.name ? `named "${args.name}"` : '', args.refSeq != null ? `with refSeq ${args.refSeq}` : '']
         .filter(Boolean)
         .join(' ');
@@ -122,7 +122,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: fileSummary,
       annotations: READ_ONLY
     },
-    guarded('syteline_download_file', async (args) => {
+    guarded(client, 'syteline_download_file', async (args) => {
       const file = await client.binary(`file/${encodeURIComponent(args.ido)}`, {
         query: { property: args.property, rowPointer: args.rowPointer }
       });
@@ -155,7 +155,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: z.object({ uploaded: z.boolean(), name: z.string(), size: z.number() }),
       annotations: { ...UPLOAD, destructiveHint: false, idempotentHint: false }
     },
-    guarded('syteline_upload_document', async (args, ctx) => {
+    guarded(client, 'syteline_upload_document', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
       const pending = confirmWrite(
         server,
@@ -187,7 +187,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
       outputSchema: z.object({ uploaded: z.boolean(), size: z.number() }),
       annotations: UPLOAD
     },
-    guarded('syteline_upload_file', async (args, ctx) => {
+    guarded(client, 'syteline_upload_file', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);
       const pending = confirmWrite(
         server,

@@ -1,0 +1,43 @@
+# Roadmap
+
+Goal: the SyteLine MCP server any SyteLine site would pick: on-prem or cloud, each user acting as themselves, safe to hand write access to, and easy to install.
+
+Status key: `[x]` done on this branch, `[ ]` to do.
+
+## 1. Identity and access
+
+- [ ] HTTP transport (Streamable HTTP, 2026-07-28 and 2025 clients) next to stdio
+- [ ] Per-user SyteLine identity over HTTP: bearer pass-through (ION API / API Gateway) and per-user SyteLine sign-in (on-prem)
+- [ ] Service mode over HTTP protected by an API key, for unattended jobs
+- [ ] Host and Origin checks; refuse non-TLS binds off localhost unless told to
+- [ ] OAuth resource-server mode: validate IdP tokens (JWKS) and map users to SyteLine users
+- [ ] Register behind Infor API Gateway as a Non-Infor suite MCP server and test from Claude Desktop and an Infor GenAI agent
+
+## 2. Guardrails
+
+- [ ] Access policy: allow and deny lists for IDOs, write IDOs, methods and events (wildcards)
+- [ ] Cap rows per write call
+- [ ] Role profiles (read-only, customer service, planner, admin) as presets of the policy
+- [ ] Audit log: one JSON line per tool call with user, tool, redacted arguments, outcome, approval and timing
+- [ ] Hide sensitive properties (e.g. cost) per profile
+
+## 3. Business-level tools
+
+- [ ] `syteline_order_status`: a customer's or order's open lines, late lines and what has shipped
+- [ ] `syteline_stock_check`: an item's stock by warehouse, open demand and open supply, with a coverage answer
+- [ ] `syteline_late_orders`: past-due open lines across customers, grouped by item and customer
+- [ ] Keep the generic tools for anything else
+
+## 4. Packaging and reach
+
+- [ ] Dockerfile for the HTTP server
+- [ ] Desktop extension bundle (.mcpb) for one-click Claude Desktop install
+- [ ] Publish to npm (needs Jason's npm account)
+- [ ] MCP registry `server.json`; fix the outdated LobeHub listing
+- [ ] README: install paths, client setup (Claude Desktop, Claude Code, claude.ai connector, Cursor, VS Code), hardening guide
+
+## 5. Proof
+
+- [ ] Least-privilege demo user in the sandbox; rerun the showcase without `sa`
+- [ ] Live tests for every new feature against the sandbox
+- [ ] Update the showcase page with per-user identity and audit log

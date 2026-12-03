@@ -57,7 +57,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
       }),
       annotations: READ_ONLY
     },
-    guarded('syteline_load_collection', async (args) => {
+    guarded(client, 'syteline_load_collection', async (args) => {
       const recordCap = args.recordCap ?? defaultRecordCap;
       const result = await client.json<{ Items?: unknown; Bookmark?: string; MoreRowsExist?: boolean }>(
         `load/${encodeURIComponent(args.ido)}`,
@@ -113,7 +113,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
       }),
       annotations: READ_ONLY
     },
-    guarded('syteline_get_ido_info', async ({ ido }) => ok({ ...(await describeIdo(client, ido)) }))
+    guarded(client, 'syteline_get_ido_info', async ({ ido }) => ok({ ...(await describeIdo(client, ido)) }))
   );
 
   server.registerTool(
@@ -128,7 +128,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
       outputSchema: z.object({ current: z.string(), configurations: z.array(z.string()) }),
       annotations: READ_ONLY
     },
-    guarded('syteline_list_configurations', async ({ configGroup }) => {
+    guarded(client, 'syteline_list_configurations', async ({ configGroup }) => {
       const result = await client.json<{ Configurations?: string[] } | string[]>('configurations', {
         anonymous: true,
         query: { configGroup }

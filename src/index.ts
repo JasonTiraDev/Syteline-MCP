@@ -7,6 +7,7 @@ import { loadConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
 import { SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
+import { createAuditSink } from './audit.js';
 
 // Load .env from the package root, quietly: dotenv's banner would go to stdout.
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -21,7 +22,7 @@ try {
 }
 
 // One client for the process so every connection shares the cached session token.
-const client = new SytelineClient(config);
+const client = new SytelineClient(config, globalThis.fetch, { audit: createAuditSink(config.auditLog) });
 const handle = serveStdio(() => createServer(config, { client }));
 log(`${SERVER_NAME} v${SERVER_VERSION} on stdio, ${config.baseUrl} (${config.configName})${config.readOnly ? ', read-only' : ''}`);
 

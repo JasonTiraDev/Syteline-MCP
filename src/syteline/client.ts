@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SytelineConfig } from '../config.js';
 import { log } from '../log.js';
+import type { AuditSink } from '../audit.js';
 
 /** An error from SyteLine or the network, with a message written for the model to act on. */
 export class SytelineError extends Error {
@@ -59,11 +60,18 @@ export class SytelineClient {
   private token: string | undefined;
   private tokenExpiresAt = 0;
   private tokenRequest: Promise<string> | undefined;
+  /** Who this client acts as, for the audit log: the SyteLine user, or a label for a passed-through token. */
+  readonly identity: string;
+  /** Where tool calls are recorded, when an audit log is configured. */
+  readonly audit: AuditSink | undefined;
 
   constructor(
     readonly config: SytelineConfig,
-    private readonly fetchImpl: typeof fetch = globalThis.fetch
+    private readonly fetchImpl: typeof fetch = globalThis.fetch,
+    options: { identity?: string; audit?: AuditSink } = {}
   ) {
+    this.identity = options.identity ?? config.username ?? 'token';
+    this.audit = options.audit;
     if (config.token) {
       this.token = config.token;
       this.tokenExpiresAt = Number.POSITIVE_INFINITY;
