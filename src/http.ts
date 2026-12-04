@@ -19,6 +19,7 @@ import { SytelineClient, SytelineError } from './syteline/client.js';
 import type { AuditSink } from './audit.js';
 import { createJwtVerifier, createTokenExchanger, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
 import { log } from './log.js';
+import { SignInLimiter } from './limiter.js';
 
 /**
  * How HTTP callers prove who they are:
@@ -45,7 +46,12 @@ export interface HttpOptions {
   tlsCert?: string;
   tlsKey?: string;
   oauth?: OAuthOptions;
+  /** Take the client address from X-Forwarded-For (only behind a proxy that sets it). */
+  trustProxy?: boolean;
 }
+
+/** Set by the node listener from the socket; any copy a caller sends is discarded. */
+const PEER_HEADER = 'x-syteline-mcp-peer';
 
 export function loadHttpOptions(env: NodeJS.ProcessEnv): HttpOptions {
   const auth = (env.SYTELINE_HTTP_AUTH?.trim() || 'user') as HttpAuthMode;
@@ -65,7 +71,8 @@ export function loadHttpOptions(env: NodeJS.ProcessEnv): HttpOptions {
     allowedHosts: [...localhostAllowedHostnames(), ...list(env.SYTELINE_HTTP_ALLOWED_HOSTS)],
     allowedOrigins: [...localhostAllowedOrigins(), ...list(env.SYTELINE_HTTP_ALLOWED_ORIGINS)],
     tlsCert: env.SYTELINE_HTTP_TLS_CERT || undefined,
-    tlsKey: env.SYTELINE_HTTP_TLS_KEY || undefined
+    tlsKey: env.SYTELINE_HTTP_TLS_KEY || undefined,
+    trustProxy: /^(1|true|yes)$/i.test(env.SYTELINE_HTTP_TRUST_PROXY ?? '')
   };
   if (auth === 'oauth') options.oauth = loadOAuthOptions(env, options.path);
   if (auth === 'service' && !options.apiKey) {
@@ -188,8 +195,32 @@ export function createHttpHandler(
     configForProfile?: (profile: string) => SytelineConfig;
     verifier?: import('@modelcontextprotocol/server').OAuthTokenVerifier;
     exchanger?: (userToken: string, cacheKey: string) => Promise<string>;
+    /** Throttles failed sign-ins (user and service modes). */
+    limiter?: SignInLimiter;
+    /** Where failed and throttled sign-ins are recorded, besides stderr. */
+    audit?: AuditSink;
   }
 ): (request: Request) => Promise<Response> {
+  const limiter = deps.limiter ?? new SignInLimiter();
+  const clientAddress = (request: Request): string => {
+    if (options.trustProxy) {
+      const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+      if (forwarded) return forwarded;
+    }
+    return request.headers.get(PEER_HEADER) ?? 'unknown';
+  };
+  /** Logs and audits a refused sign-in. */
+  const recordSignIn = (user: string, address: string, outcome: 'denied' | 'error', message: string) => {
+    log(`Sign-in ${outcome === 'denied' ? 'refused' : 'failed'} for ${user} from ${address}: ${message}`);
+    deps.audit?.write({ time: new Date().toISOString(), user, tool: 'http_sign_in', args: { address }, outcome, ms: 0, message });
+  };
+  /** A 429 when this caller has failed too often, else undefined. */
+  const throttled = (user: string | undefined, address: string): Response | undefined => {
+    const wait = limiter.retryAfter(user, address);
+    if (!wait) return undefined;
+    recordSignIn(user ?? '(api key)', address, 'denied', `throttled for ${wait}s after repeated failed sign-ins`);
+    return plain(429, `Too many failed sign-ins. Try again in ${Math.ceil(wait / 60)} minute${wait > 60 ? 's' : ''}.`, { 'retry-after': String(wait) });
+  };
   const oauth = options.oauth;
   const verifier = oauth ? (deps.verifier ?? createJwtVerifier(oauth)) : undefined;
   const metadataUrl = oauth ? getOAuthProtectedResourceMetadataUrl(oauth.publicUrl) : undefined;
@@ -251,8 +282,17 @@ export function createHttpHandler(
           client = deps.serviceClient.actingAs(user, profileConfig);
         }
       } else if (options.auth === 'service') {
+        const address = clientAddress(request);
         const presented = /^Bearer\s+(.+)$/i.exec(header)?.[1] ?? '';
-        if (!presented || !sameSecret(presented, options.apiKey ?? '')) return plain(401, 'A valid API key is required.', challenge);
+        if (!presented || !sameSecret(presented, options.apiKey ?? '')) {
+          const blocked = throttled(undefined, address);
+          if (blocked) return blocked;
+          if (presented) {
+            limiter.failed(undefined, address);
+            recordSignIn('(api key)', address, 'denied', 'wrong API key');
+          }
+          return plain(401, 'A valid API key is required.', challenge);
+        }
         client = deps.serviceClient;
       } else if (options.auth === 'passthrough') {
         const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim();
@@ -263,7 +303,21 @@ export function createHttpHandler(
         const decoded = basic ? Buffer.from(basic, 'base64').toString('utf8') : '';
         const split = decoded.indexOf(':');
         if (split <= 0) return plain(401, 'Sign in with your SyteLine user name and password (HTTP Basic).', challenge);
-        client = await deps.pool.forUser(decoded.slice(0, split), decoded.slice(split + 1));
+        const user = decoded.slice(0, split);
+        const address = clientAddress(request);
+        const blocked = throttled(user, address);
+        if (blocked) return blocked;
+        try {
+          client = await deps.pool.forUser(user, decoded.slice(split + 1));
+          limiter.succeeded(user);
+        } catch (error) {
+          if (error instanceof SytelineError && (error.status === 401 || /token|credential|authentic|refused the sign-in/i.test(error.message))) {
+            limiter.failed(user, address);
+            recordSignIn(user, address, 'denied', error.message);
+            return plain(401, 'SyteLine did not accept that login.', challenge);
+          }
+          throw error;
+        }
       }
     } catch (error) {
       if (error instanceof SytelineError && (error.status === 401 || /token|credential|authentic/i.test(error.message))) {
@@ -285,9 +339,11 @@ function nodeListener(handler: (request: Request) => Promise<Response>, secure: 
       res.on('close', () => controller.abort());
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers)) {
+        if (key === PEER_HEADER) continue;
         if (Array.isArray(value)) value.forEach((v) => headers.append(key, v));
         else if (value !== undefined) headers.set(key, value);
       }
+      if (req.socket.remoteAddress) headers.set(PEER_HEADER, req.socket.remoteAddress);
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
       const request = new Request(`${secure ? 'https' : 'http'}://${req.headers.host ?? 'localhost'}${req.url ?? '/'}`, {
         method: req.method,

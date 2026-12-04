@@ -57,6 +57,10 @@ interface MethodResponse {
  * Owns the session token: fetches it on first use, caches it, and refreshes
  * once on a 401.
  */
+/** Built-in SyteLine logins that bypass SyteLine's own permissions. */
+const SUPER_USERS = /^(sa|admin|administrator)$/i;
+const warnedSuperUser = new Set<string>();
+
 const SESSION_ENDED = /E=SessionDeleted|session has been deleted|session (has )?(expired|timed out)/i;
 const SESSION_LIMIT = /session count limit/i;
 
@@ -363,6 +367,12 @@ export class SytelineClient {
     this.session.token = token;
     this.session.tokenExpiresAt = Date.now() + this.config.tokenTtlMs;
     log(`Acquired a session token for configuration ${configName}`);
+    if (SUPER_USERS.test(username) && !warnedSuperUser.has(username.toLowerCase())) {
+      warnedSuperUser.add(username.toLowerCase());
+      log(
+        `Warning: signed in to SyteLine as ${username}, a super user. SyteLine will not limit what the assistant can read or change; only this server's profile does. Use a SyteLine user with just the rights the assistant needs.`
+      );
+    }
     return token;
   }
 }

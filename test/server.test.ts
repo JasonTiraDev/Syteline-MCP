@@ -28,7 +28,8 @@ function makeConfig(overrides: Partial<SytelineConfig> = {}): SytelineConfig {
       SYTELINE_BASE_URL: BASE,
       SYTELINE_CONFIG: 'SL_TEST',
       SYTELINE_USERNAME: 'test-user',
-      SYTELINE_PASSWORD: 'not-a-real-password'
+      SYTELINE_PASSWORD: 'not-a-real-password',
+      SYTELINE_PROFILE: 'full'
     }),
     ...overrides
   };

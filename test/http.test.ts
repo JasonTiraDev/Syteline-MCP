@@ -26,7 +26,7 @@ function fakeSyteline(seen: Seen[]): typeof fetch {
       if (!user || USERS[user] !== headers.password) return new Response('Invalid credentials', { status: 401 });
       return Response.json({ Token: `tok-${user}` });
     }
-    return Response.json({ Items: [{ Item: 'A', SeenToken: headers.Authorization }], MoreRowsExist: false });
+    return Response.json({ Items: [{ Item: 'A', SeenAuth: headers.Authorization }], MoreRowsExist: false });
   };
 }
 
@@ -34,13 +34,13 @@ async function start(env: Record<string, string>, serviceUser = false) {
   const seen: Seen[] = [];
   const records: AuditRecord[] = [];
   const options: HttpOptions = { ...loadHttpOptions({ SYTELINE_HTTP_PORT: '1', ...env }), port: 0 };
-  const config = loadConfig({ SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', ...(serviceUser ? { SYTELINE_USERNAME: 'alice', SYTELINE_PASSWORD: 'alice-pw' } : {}) }, {
+  const config = loadConfig({ SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_PROFILE: 'full', ...(serviceUser ? { SYTELINE_USERNAME: 'alice', SYTELINE_PASSWORD: 'alice-pw' } : {}) }, {
     requireCredentials: serviceUser
   });
   const audit = { write: (r: AuditRecord) => records.push(r) };
   const pool = new ClientPool(config, audit, fakeSyteline(seen));
   const serviceClient = serviceUser ? new SytelineClient(config, fakeSyteline(seen), { audit }) : undefined;
-  const server = await serveHttp(createHttpHandler(config, options, { pool, serviceClient }), options);
+  const server = await serveHttp(createHttpHandler(config, options, { pool, serviceClient, audit }), options);
   const url = new URL(`http://127.0.0.1:${server.port}/mcp`);
   const connect = async (authorization?: string) => {
     const client = new Client({ name: 'http-test', version: '1.0.0' });
@@ -61,10 +61,10 @@ describe('HTTP transport', () => {
     servers.push(t.server);
     const alice = await t.connect(basic('alice', 'alice-pw'));
     const bob = await t.connect(basic('bob', 'bob-pw'));
-    const a = (await alice.callTool(load)).structuredContent as { items: Array<{ SeenToken: string }> };
-    const b = (await bob.callTool(load)).structuredContent as { items: Array<{ SeenToken: string }> };
-    assert.equal(a.items[0].SeenToken, 'tok-alice');
-    assert.equal(b.items[0].SeenToken, 'tok-bob');
+    const a = (await alice.callTool(load)).structuredContent as { items: Array<{ SeenAuth: string }> };
+    const b = (await bob.callTool(load)).structuredContent as { items: Array<{ SeenAuth: string }> };
+    assert.equal(a.items[0].SeenAuth, 'tok-alice');
+    assert.equal(b.items[0].SeenAuth, 'tok-bob');
     assert.deepEqual(
       t.records.map((r) => r.user),
       ['alice', 'bob']
@@ -91,8 +91,8 @@ describe('HTTP transport', () => {
     servers.push(t.server);
     const jwt = `x.${Buffer.from(JSON.stringify({ upn: 'carol@example.com' })).toString('base64url')}.y`;
     const client = await t.connect(`Bearer ${jwt}`);
-    const result = (await client.callTool(load)).structuredContent as { items: Array<{ SeenToken: string }> };
-    assert.equal(result.items[0].SeenToken, jwt);
+    const result = (await client.callTool(load)).structuredContent as { items: Array<{ SeenAuth: string }> };
+    assert.equal(result.items[0].SeenAuth, jwt);
     assert.equal(t.records[0].user, 'carol@example.com');
     assert.equal(t.seen.filter((s) => s.path.includes('/token/')).length, 0, 'never signs in itself');
   });
@@ -103,8 +103,8 @@ describe('HTTP transport', () => {
     const denied = await fetch(t.url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer wrong' }, body: '{}' });
     assert.equal(denied.status, 401);
     const client = await t.connect('Bearer k-123');
-    const result = (await client.callTool(load)).structuredContent as { items: Array<{ SeenToken: string }> };
-    assert.equal(result.items[0].SeenToken, 'tok-alice');
+    const result = (await client.callTool(load)).structuredContent as { items: Array<{ SeenAuth: string }> };
+    assert.equal(result.items[0].SeenAuth, 'tok-alice');
   });
 
   it('rejects unknown Host headers and serves a health check', async () => {

@@ -8,7 +8,7 @@ import { loadPolicy, policyRefusal } from '../src/policy.js';
 import { redact, type AuditRecord } from '../src/audit.js';
 
 const BASE = 'https://erp.example.com/IDORequestService/ido';
-const ENV = { SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_USERNAME: 'test-user', SYTELINE_PASSWORD: 'not-a-real-password' };
+const ENV = { SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_USERNAME: 'test-user', SYTELINE_PASSWORD: 'not-a-real-password', SYTELINE_PROFILE: 'full' };
 
 describe('access policy', () => {
   it('allows everything but the default deny list when nothing is set', () => {

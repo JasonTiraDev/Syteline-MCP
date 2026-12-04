@@ -3,6 +3,7 @@ import * as z from 'zod';
 import type { SytelineClient } from '../syteline/client.js';
 import { describeIdo } from '../syteline/ido.js';
 import { guarded, normalizeItems, ok } from './common.js';
+import { hiddenOf } from '../policy.js';
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
@@ -53,11 +54,15 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
         count: z.number(),
         moreRowsExist: z.boolean(),
         bookmark: z.string().optional(),
-        items: z.array(z.record(z.string(), z.unknown()))
+        items: z.array(z.record(z.string(), z.unknown())),
+        hiddenProperties: z.array(z.string()).optional(),
+        note: z.string().optional()
       }),
       annotations: READ_ONLY
     },
     guarded(client, 'syteline_load_collection', async (args) => {
+      // Hidden properties are dropped by the client; say which, so a missing value isn't read as blank.
+      const hiddenProperties = hiddenOf(client.config.policy, args.ido, args.properties);
       const recordCap = args.recordCap ?? defaultRecordCap;
       const result = await client.json<{ Items?: unknown; Bookmark?: string; MoreRowsExist?: boolean }>(
         `load/${encodeURIComponent(args.ido)}`,
@@ -82,7 +87,13 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
         count: items.length,
         moreRowsExist: Boolean(result.MoreRowsExist),
         bookmark: result.Bookmark || undefined,
-        items
+        items,
+        ...(hiddenProperties.length
+          ? {
+              hiddenProperties,
+              note: `${hiddenProperties.join(', ')} ${hiddenProperties.length === 1 ? 'is' : 'are'} hidden by this server's access policy and left out of the rows. Tell the user the value is not available to you; it is not blank.`
+            }
+          : {})
       });
     })
   );

@@ -21,6 +21,10 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Role profiles (read-only, customer service, planner, admin) as presets of the policy
 - [x] Audit log: one JSON line per tool call with user, tool, redacted arguments, outcome, approval and timing
 - [x] Hide sensitive properties (e.g. cost) per profile: dropped from requests and results, refused in filters, sorts and writes (tested live)
+- [x] Read-only by default; writes need a profile (v2.2.0)
+- [x] Security IDOs (SLUserNames, PortalUserNames, ESBSecurity*...) always denied, password, secret and token fields always hidden (found readable in the 2026-12-04 review)
+- [x] Cost mask covers SyteLine's cost buckets (AsmMatl, CgsTotal*, Der*Extended), and a dropped field is reported, not silently left out
+- [x] Throttle and log failed HTTP sign-ins; warn when signed in as sa
 
 ## 3. Business-level tools
 

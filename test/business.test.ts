@@ -6,7 +6,7 @@ import { createServer } from '../src/server.js';
 import { SytelineClient } from '../src/syteline/client.js';
 
 const BASE = 'https://erp.example.com/IDORequestService/ido';
-const ENV = { SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_USERNAME: 'test-user', SYTELINE_PASSWORD: 'not-a-real-password' };
+const ENV = { SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_USERNAME: 'test-user', SYTELINE_PASSWORD: 'not-a-real-password', SYTELINE_PROFILE: 'full' };
 
 type Row = Record<string, string | null>;
 const d = (iso: string) => `${iso.replace(/-/g, '')} 00:00:00.000`;
@@ -205,7 +205,10 @@ describe('hidden properties', () => {
     const client = await connect(fake.fetchImpl, hide);
     const result = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['Item', 'UnitCost'] } });
     assert.equal(fake.calls[0].properties, 'Item');
-    assert.equal(JSON.stringify(result.structuredContent).includes('UnitCost'), false);
+    assert.equal(JSON.stringify((result.structuredContent as { items: unknown[] }).items).includes('UnitCost'), false);
+    // The model is told the field was left out, rather than seeing it silently disappear.
+    assert.deepEqual((result.structuredContent as { hiddenProperties?: string[] }).hiddenProperties, ['UnitCost']);
+    assert.match(String((result.structuredContent as { note?: string }).note), /hidden by this server's access policy/);
     const star = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLItems', properties: ['*'] } });
     assert.equal(JSON.stringify(star.structuredContent).includes('12.5'), false);
   });

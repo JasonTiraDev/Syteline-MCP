@@ -65,10 +65,10 @@ Change these in the `env` block (Option B), the extension's settings (Option A),
 
 | Setting | Value | What you get |
 | --- | --- | --- |
-| `SYTELINE_PROFILE` | `read-only` | Reads only; the write, method and event tools disappear. Start here. |
-| `SYTELINE_PROFILE` | `customer-service` | Writes to customer orders, order lines and customers only, `ue_` events, cost and margin hidden |
+| `SYTELINE_PROFILE` | `read-only` (the default) | Reads only; the write, method and event tools disappear. Start here. |
+| `SYTELINE_PROFILE` | `customer-service` | Writes to customer orders, order lines and customers only, `ue_` events, cost and margin hidden (including cost buckets such as AsmMatl and CgsTotal) |
 | `SYTELINE_PROFILE` | `planner` | Writes to items, warehouses, jobs and POs |
-| `SYTELINE_PROFILE` | `full` | Everything your SyteLine login allows |
+| `SYTELINE_PROFILE` | `full` | Everything your SyteLine login allows, except user, password and security IDOs |
 | `SYTELINE_CONFIRM_WRITES` | `true` | The client asks you to approve each change before it's sent to SyteLine |
 | `SYTELINE_HIDE_PROPERTIES` | e.g. `*Cost*,*Margin*` | Those fields never leave the server |
 

@@ -41,8 +41,24 @@ export function matcher(list: string | undefined, emptyMatchesAll = true): Match
   };
 }
 
-/** IDOs nobody should reach through an assistant unless the policy says so explicitly. */
-export const DEFAULT_DENY_IDOS = 'UserNames,UserPasswords*,*Password*,*Credential*,*Secret*';
+/**
+ * IDOs that hold sign-ins, passwords, security settings or connection details. Always denied,
+ * whatever the profile or SYTELINE_DENY_IDOS says: no business question needs them, and several
+ * (SLUserNames, PortalUserNames, SLPortalUserAccountDetails) carry password properties.
+ */
+export const SECURITY_DENY_IDOS =
+  '*UserNames*,*UserPassword*,*Password*,*Credential*,*Secret*,*UserAccount*,*UserLogin*,*PushPass*,ESBSecurity*,ConnectionInformations,KeyValuePairs';
+/** Kept for callers of the old name; the security list is now always applied. */
+export const DEFAULT_DENY_IDOS = SECURITY_DENY_IDOS;
+
+/** Properties never read, filtered on or written in any IDO, whatever the profile says. */
+export const ALWAYS_HIDDEN_PROPERTIES = '*Password*,*Passwd*,*Secret*,*ApiKey*,*PrivateKey*,*Token*';
+
+/** Default profile when SYTELINE_PROFILE is not set: look things up, change nothing. */
+export const DEFAULT_PROFILE = 'read-only';
+
+/** Cost and margin properties hidden from the customer-service profile. */
+export const CUSTOMER_SERVICE_HIDDEN = '*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended';
 
 /**
  * Named presets, so a site can pick a role instead of writing lists. Explicit
@@ -56,8 +72,9 @@ export const PROFILES: Record<string, Partial<Record<PolicyEnvKey, string>> & { 
   // Order desk: read everything, attach documents and update order headers and lines.
   'customer-service': {
     SYTELINE_WRITE_IDOS: 'SLCos,SLCoitems,SLCustomers',
-    // Prices yes, costs and margins no.
-    SYTELINE_HIDE_PROPERTIES: '*Cost*,*Margin*',
+    // Prices yes, costs and margins no. SyteLine keeps cost in buckets that don't say "Cost":
+    // AsmMatl, CompLbr, FrzSubFovhd... on items, CgsTotal* and Der*Extended on order lines.
+    SYTELINE_HIDE_PROPERTIES: CUSTOMER_SERVICE_HIDDEN,
     SYTELINE_ALLOW_METHODS: '',
     SYTELINE_ALLOW_EVENTS: 'ue_*'
   },
@@ -78,7 +95,7 @@ type PolicyEnvKey =
   | 'SYTELINE_HIDE_PROPERTIES';
 
 export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number): AccessPolicy {
-  const profileName = env.SYTELINE_PROFILE?.trim() || 'full';
+  const profileName = env.SYTELINE_PROFILE?.trim() || DEFAULT_PROFILE;
   const profile = PROFILES[profileName];
   if (!profile) {
     throw new Error(`SYTELINE_PROFILE "${profileName}" is not known. Use one of: ${Object.keys(PROFILES).join(', ')}.`);
@@ -90,27 +107,29 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number): Access
   const events = pick('SYTELINE_ALLOW_EVENTS');
   const policy: AccessPolicy = {
     allowIdos: matcher(pick('SYTELINE_ALLOW_IDOS')),
-    denyIdos: matcher(pick('SYTELINE_DENY_IDOS') ?? DEFAULT_DENY_IDOS, false),
+    // The security list always applies; SYTELINE_DENY_IDOS adds to it.
+    denyIdos: matcher([SECURITY_DENY_IDOS, pick('SYTELINE_DENY_IDOS')].filter(Boolean).join(','), false),
     writeIdos: matcher(pick('SYTELINE_WRITE_IDOS')),
     allowMethods: methods === undefined ? matcher(undefined) : matcher(methods, false),
     allowEvents: events === undefined ? matcher(undefined) : matcher(events, false),
     maxWriteRows,
-    hideProperties: matcher(pick('SYTELINE_HIDE_PROPERTIES'), false)
+    hideProperties: matcher([ALWAYS_HIDDEN_PROPERTIES, pick('SYTELINE_HIDE_PROPERTIES')].filter(Boolean).join(','), false)
   };
+  const extraHidden = matcher(pick('SYTELINE_HIDE_PROPERTIES'), false).patterns;
   const parts = [
-    profileName !== 'full' ? `profile ${profileName}` : '',
+    profileName !== 'full' && profileName !== 'read-only' ? `profile ${profileName}` : '',
     policy.allowIdos.patterns.length ? `IDOs ${policy.allowIdos.patterns.join(', ')}` : '',
     policy.writeIdos.patterns.length ? `writes to ${policy.writeIdos.patterns.join(', ')}` : '',
     methods !== undefined ? `methods ${policy.allowMethods.patterns.join(', ') || 'none'}` : '',
     events !== undefined ? `events ${policy.allowEvents.patterns.join(', ') || 'none'}` : '',
-    policy.hideProperties.patterns.length ? `hidden properties ${policy.hideProperties.patterns.join(', ')}` : ''
+    extraHidden.length ? `hidden properties ${extraHidden.join(', ')}` : ''
   ].filter(Boolean);
   policy.summary = parts.length ? parts.join('; ') : undefined;
   return policy;
 }
 
 export function profileIsReadOnly(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(PROFILES[env.SYTELINE_PROFILE?.trim() || 'full']?.readOnly);
+  return Boolean(PROFILES[env.SYTELINE_PROFILE?.trim() || DEFAULT_PROFILE]?.readOnly);
 }
 
 /** Why a call is refused, or undefined when the policy allows it. */
@@ -151,6 +170,11 @@ export const WRITE_TOOLS = new Set([
 /** Whether a property of an IDO is hidden by the policy ("Prop" or "IDO.Prop" patterns). */
 export function isHidden(policy: AccessPolicy, ido: string, property: string): boolean {
   return policy.hideProperties.patterns.length > 0 && (policy.hideProperties.test(property) || policy.hideProperties.test(`${ido}.${property}`));
+}
+
+/** The requested properties the policy hides, so a tool can say they were left out rather than drop them silently. */
+export function hiddenOf(policy: AccessPolicy, ido: string, properties: string[]): string[] {
+  return properties.map((p) => p.trim()).filter((p) => p !== '*' && isHidden(policy, ido, p));
 }
 
 /** Property names used in a filter or sort expression, ignoring quoted strings. */

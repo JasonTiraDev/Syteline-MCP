@@ -166,15 +166,15 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_BASE_URL` | required | e.g. `https://erp.example.com/IDORequestService/ido`. Plain `http://` on-prem works too (`BASE_URL` also accepted) |
 | `SYTELINE_CONFIG` | `SL_PROD` | Mongoose configuration name |
 | `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | | stdio and `service` mode. Or `SYTELINE_TOKEN` for a pre-issued token |
-| `SYTELINE_PROFILE` | `full` | `full`, `read-only`, `customer-service`, `planner` (see below) |
-| `SYTELINE_READ_ONLY` | `false` | `true` hides every write tool |
+| `SYTELINE_PROFILE` | `read-only` | `read-only`, `customer-service`, `planner`, `full` (see below). Writes need one of the last three |
+| `SYTELINE_READ_ONLY` | `false` | `true` hides every write tool, whatever the profile |
 | `SYTELINE_CONFIRM_WRITES` | `false` | `true` asks the user to approve each write. Needs a client that supports elicitation; others get an error instead of the write |
-| `SYTELINE_ALLOW_IDOS`, `SYTELINE_DENY_IDOS` | all; deny `UserNames,UserPasswords*,*Password*,*Credential*,*Secret*` | comma lists, `*` wildcards, case-insensitive; deny wins |
+| `SYTELINE_ALLOW_IDOS`, `SYTELINE_DENY_IDOS` | all; plus the security deny list below | comma lists, `*` wildcards, case-insensitive; deny wins. `SYTELINE_DENY_IDOS` adds to the security list, it can't remove from it |
 | `SYTELINE_WRITE_IDOS` | all | IDOs that writes may target |
 | `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*` |
 | `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
 | `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
-| `SYTELINE_HIDE_PROPERTIES` | none (`customer-service`: `*Cost*,*Margin*`) | properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
+| `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
@@ -199,23 +199,28 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
 | `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |
+| `SYTELINE_HTTP_TRUST_PROXY` | `false` | take the caller's address from `X-Forwarded-For`, for sign-in throttling behind a proxy |
 
 ### Profiles
 
 | Profile | Reads | Writes | Methods | Events | Hidden |
 |---|---|---|---|---|---|
-| `full` | everything but the deny list | everything | all | all | none |
-| `read-only` | everything but the deny list | none (write tools hidden) | none | none | none |
-| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | cost and margin |
-| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | none |
+| `read-only` (default) | everything but the deny list | none (write tools hidden) | none | none | security fields |
+| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | security fields, cost and margin |
+| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security fields |
+| `full` | everything but the deny list | everything | all | all | security fields |
 
-Explicit `SYTELINE_*` lists override the profile's. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
+With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's.
+
+**Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*` and `*Token*` are hidden in every IDO.
+
+**Super users.** The server logs a warning when it signs in to SyteLine as `sa` (or `admin`), because SyteLine then limits nothing and only the profile stands between the assistant and the data. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
 
 ### Hidden properties
 
-`SYTELINE_HIDE_PROPERTIES` keeps fields such as cost, margin or price away from the assistant entirely, for example `*Cost*,*Margin*,SLCoitems.Price`. It applies under every tool, resource and completion:
+`SYTELINE_HIDE_PROPERTIES` keeps fields such as cost, margin or price away from the assistant entirely, for example `*Cost*,*Margin*,SLCoitems.Price`. SyteLine keeps cost in fields that don't say "cost" (`AsmMatl`, `CompLbr`, `FrzSubFovhd` on items; `CgsTotal*` and `Der*Extended` on order lines), so the `customer-service` profile hides `*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended`. Check the IDOs your site uses with `syteline_get_ido_info` and add any others. It applies under every tool, resource and completion:
 
-- a hidden property is dropped from the properties asked for, and stripped from rows, write results and IDO descriptions if SyteLine returns it anyway (including `*` queries and custom load methods);
+- a hidden property is dropped from the properties asked for (and `syteline_load_collection` says which, so the model doesn't mistake a missing value for a blank one), and stripped from rows, write results and IDO descriptions if SyteLine returns it anyway (including `*` queries and custom load methods);
 - a filter or sort that names one is refused, so its value can't be worked out by narrowing a query;
 - a write or file upload or download that touches one is refused;
 - the business tools leave out money figures when `SLCoitems.Price` is hidden, rather than report them as 0.
@@ -244,13 +249,13 @@ What the server does to keep SyteLine and your credentials safe, and what is sti
 | Write safety | Read tools are marked read-only and write tools destructive. `SYTELINE_READ_ONLY` or the `read-only` profile removes every write tool. `SYTELINE_CONFIRM_WRITES` asks a person before each write, and a declined write saves nothing. | v2.1.0 |
 | Per-user identity | Over HTTP, each person signs in as themselves: their own SyteLine login (`user`), an Infor bearer token (`passthrough`) or company single sign-on (`oauth`). SyteLine's own permissions apply per person. | this branch |
 | Single sign-on | Tokens are checked against the identity provider's keys, issuer, audience and expiry; roles map to profiles, and a user with no mapped role is refused. The token is never forwarded to SyteLine: it is exchanged for a SyteLine token (RFC 8693 or Entra on-behalf-of) or a shared service session acts for the user, as the MCP 2026-07-28 authorization spec requires. The server publishes RFC 9728 protected-resource metadata. | this branch |
-| Access policy | Allow and deny lists for IDOs, write IDOs, methods and events, a cap on rows per write, and role profiles. Password, credential and secret IDOs are denied by default. | this branch |
+| Access policy | Allow and deny lists for IDOs, write IDOs, methods and events, a cap on rows per write, and role profiles. Read-only unless a profile allows writes. User, password, security and connection IDOs are always denied, and password, secret and token fields always hidden. | this branch |
 | Hidden fields | `SYTELINE_HIDE_PROPERTIES` keeps fields such as cost out of every result, and refuses filters, sorts and writes that name them. | this branch |
 | Audit log | One JSON line per call: user, tool, redacted arguments, outcome, approval and timing. | this branch |
-| HTTP hardening | Host and Origin checks, optional TLS, plain HTTP refused off localhost unless allowed, API key required for `service` mode. | this branch |
+| HTTP hardening | Host and Origin checks, optional TLS, plain HTTP refused off localhost unless allowed, API key required for `service` mode. Failed sign-ins are throttled (5 per user name and 20 per address in 15 minutes, then `429` without asking SyteLine) and written to stderr and the audit log as `http_sign_in`. | this branch |
 | Desktop bundle | The password is kept in the OS keychain; the bundle defaults to the `read-only` profile with approval before every change. | this branch |
 
-The server itself defaults to the `full` profile so existing setups keep working. Set `SYTELINE_PROFILE=read-only` for a new deployment.
+The server defaults to the `read-only` profile. Existing setups that write need `SYTELINE_PROFILE=full` (or a role profile) from v2.2.0 on.
 
 **Still open**
 
@@ -258,13 +263,14 @@ The server itself defaults to the `full` profile so existing setups keep working
 - Least-privilege use has not been demonstrated on a live system: the test sandbox can't license a new user, so live tests ran as an administrator. Use a limited SyteLine user in production.
 - Prompt injection: text stored in SyteLine (notes, descriptions, documents) reaches the model. Read-only profiles, approvals and write allowlists limit what it can do; they don't remove the risk.
 - IDO methods return whatever they return, so field hiding can't cover them. Keep methods that expose hidden fields off the allow list.
+- Field hiding matches property names. It is a convenience on top of SyteLine's own property security, not a replacement for it: check the IDOs your users reach for cost or other sensitive values under other names.
 - Clients that can't show approval prompts can't write when approvals are on (writes fail safely).
 - No signed releases, SBOM or published checksums yet.
 
 ## Hardening checklist
 
 1. Give the assistant a SyteLine user (or each person their own) with only the permissions it needs. The policy narrows further; it cannot widen.
-2. Start with `SYTELINE_PROFILE=read-only`. Move to a role profile, and keep `SYTELINE_CONFIRM_WRITES=true`, once you trust the setup.
+2. Start read-only (the default). Move to a role profile, and keep `SYTELINE_CONFIRM_WRITES=true`, once you trust the setup.
 3. Turn on `SYTELINE_AUDIT_LOG` and ship it to your log system.
 4. Over HTTP: TLS always, `SYTELINE_HTTP_ALLOWED_HOSTS` set to your host name, `oauth`, `user` or `passthrough` sign-in rather than `service`, and a long random `SYTELINE_HTTP_API_KEY` if you do use `service`.
 5. Never commit `.env`. The Docker image and desktop bundle leave it out.
