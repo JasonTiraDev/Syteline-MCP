@@ -52,7 +52,7 @@ export const SECURITY_DENY_IDOS =
 export const DEFAULT_DENY_IDOS = SECURITY_DENY_IDOS;
 
 /** Properties never read, filtered on or written in any IDO, whatever the profile says. */
-export const ALWAYS_HIDDEN_PROPERTIES = '*Password*,*Passwd*,*Secret*,*ApiKey*,*PrivateKey*,*Token*';
+export const ALWAYS_HIDDEN_PROPERTIES = '*Password*,*Passwd*,*Secret*,*ApiKey*,*PrivateKey*,*Token*,*AuthCert*,*SyncHashKey*';
 
 /** Default profile when SYTELINE_PROFILE is not set: look things up, change nothing. */
 export const DEFAULT_PROFILE = 'read-only';

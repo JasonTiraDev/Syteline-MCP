@@ -212,7 +212,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 
 With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's.
 
-**Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*` and `*Token*` are hidden in every IDO.
+**Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*`, `*Token*`, `*AuthCert*` (e-invoicing certificates such as SLPLKSeFUsers) and `*SyncHashKey*` are hidden in every IDO.
 
 **Super users.** The server logs a warning when it signs in to SyteLine as `sa` (or `admin`), because SyteLine then limits nothing and only the profile stands between the assistant and the data. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
 

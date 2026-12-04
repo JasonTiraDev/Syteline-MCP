@@ -66,7 +66,7 @@ describe('security IDOs', () => {
 
   it('hides password, secret and token properties in any IDO and profile', () => {
     const policy = loadPolicy({ SYTELINE_PROFILE: 'full' }, 100);
-    for (const p of ['UserPassword', 'SQLServerPassword', 'SourceControlPassword', 'DerOldPassword', 'ClientSecret', 'ApiKey', 'AccessToken']) {
+    for (const p of ['UserPassword', 'SQLServerPassword', 'SourceControlPassword', 'DerOldPassword', 'ClientSecret', 'ApiKey', 'AccessToken', 'AuthCert', 'AuthCertInfo', 'IsAuthCert', 'ClientCalendarSyncHashKey']) {
       assert.ok(isHidden(policy, 'SLAnything', p), p);
     }
     assert.equal(isHidden(policy, 'SLItems', 'Description'), false);
