@@ -3,7 +3,8 @@ import * as z from 'zod';
 import type { SytelineClient } from '../syteline/client.js';
 import { isHidden, policyRefusal } from '../policy.js';
 import { confirmWrite, fail, guarded, ok } from './common.js';
-import { READ_ONLY, likeText, loadRows, num, quote, type Row } from './business.js';
+import { READ_ONLY, isoDate, likeText, loadRows, num, quote, type Row } from './business.js';
+import { currentSite, loadThroughMethod } from './insights.js';
 
 /**
  * Background tasks: the reports and utilities SyteLine runs on its task server (TaskMan).
@@ -107,11 +108,54 @@ export function registerTaskTools(server: McpServer, client: SytelineClient, opt
         taskName: z.string().min(1).optional().describe('Only tasks with this name (BGTaskDefinitions.TaskName). "*" wildcards allowed.'),
         requestedBy: z.string().min(1).optional().describe('Only tasks submitted by this SyteLine user.'),
         failedOnly: z.boolean().optional().describe('Only finished tasks that failed.'),
-        limit: z.number().int().min(1).max(100).optional().describe('Most finished tasks to list, newest first. Default 20.')
+        limit: z.number().int().min(1).max(100).optional().describe('Most finished tasks to list, newest first. Default 20.'),
+        health: z
+          .boolean()
+          .optional()
+          .describe('Instead of single runs, per task name: how often it ran and failed, run times, and how long it waited in the queue (SyteLine\'s Background Task Analysis). Uses from and to.'),
+        from: isoDate.optional().describe('With health: first day (YYYY-MM-DD). Default 30 days ago.'),
+        to: isoDate.optional().describe('With health: last day (YYYY-MM-DD). Default today.')
       }),
       annotations: READ_ONLY
     },
-    guarded(client, 'syteline_background_task_status', async ({ taskNumber, taskName, requestedBy, failedOnly = false, limit = 20 }) => {
+    guarded(client, 'syteline_background_task_status', async ({ taskNumber, taskName, requestedBy, failedOnly = false, limit = 20, health = false, from, to }) => {
+      if (health) {
+        const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('en-CA');
+        const start = from ?? day(-30);
+        const end = to ?? day(0);
+        // The procedure's end date is exclusive of that day's runs unless pushed one day on.
+        const endExclusive = new Date(Date.parse(end) + 86_400_000).toISOString().slice(0, 10);
+        const { rows } = await loadThroughMethod(
+          client,
+          'SLBGTaskHistories',
+          'Home_BGTaskAnalysisSp',
+          ['', start.replace(/-/g, ''), endExclusive.replace(/-/g, ''), '', await currentSite(client)],
+          ['TaskName', 'DerRunCount', 'DerFailedCount', 'DerAvgSeconds', 'DerMinSeconds', 'DerMaxSeconds', 'DerTotalSeconds', 'UbDelayAvgSeconds', 'UbDelayMaxSeconds']
+        );
+        const namePattern = taskName ? new RegExp(`^${taskName.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i') : undefined;
+        const tasks = rows
+          .filter((r) => trim(r.TaskName) && (!namePattern || namePattern.test(trim(r.TaskName))))
+          .map((r) => ({
+            taskName: trim(r.TaskName),
+            runs: num(r.DerRunCount),
+            failed: num(r.DerFailedCount),
+            avgSeconds: num(r.DerAvgSeconds),
+            maxSeconds: num(r.DerMaxSeconds),
+            avgQueueSeconds: num(r.UbDelayAvgSeconds),
+            maxQueueSeconds: num(r.UbDelayMaxSeconds)
+          }))
+          .filter((t) => !failedOnly || t.failed > 0)
+          .sort((a, b) => b.failed - a.failed || b.runs - a.runs)
+          .slice(0, limit);
+        const failures = tasks.reduce((n, t) => n + t.failed, 0);
+        const runs = tasks.reduce((n, t) => n + t.runs, 0);
+        return ok({
+          from: start,
+          to: end,
+          tasks,
+          summary: `${tasks.length} task name${tasks.length === 1 ? '' : 's'} ran ${runs} time${runs === 1 ? '' : 's'} from ${start} to ${end}; ${failures} failed.`
+        });
+      }
       const filters: string[] = [];
       if (taskNumber !== undefined) filters.push(`TaskNumber = ${taskNumber}`);
       if (taskName) filters.push(taskName.includes('*') ? `TaskName LIKE ${quote(likeText(taskName.trim()).replace(/\*/g, '%'))}` : `TaskName = ${quote(taskName.trim())}`);

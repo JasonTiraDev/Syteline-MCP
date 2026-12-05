@@ -20,7 +20,7 @@ console.log(`All version fields are ${expected}.`);
 
 // The desktop bundle's tool list should name every tool the server registers.
 const registered = new Set(
-  ['read', 'write', 'files', 'business', 'operations', 'tasks'].flatMap((f) =>
+  ['read', 'write', 'files', 'business', 'operations', 'tasks', 'insights'].flatMap((f) =>
     [...read(`src/tools/${f}.ts`).matchAll(/registerTool\(\s*'(syteline_[a-z_]+)'/g)].map((m) => m[1])
   )
 );
