@@ -69,7 +69,7 @@
     "profile": {
       "type": "string",
       "title": "Profile",
-      "description": "full, read-only, customer-service or planner. Start with read-only.",
+      "description": "read-only, customer-service, planner or full. Start with read-only. Add +personal (e.g. full+personal) only if this user should see employee, payroll and bank data.",
       "default": "read-only",
       "required": false
     },
