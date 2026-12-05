@@ -107,7 +107,7 @@ describe('customer credit', () => {
     assert.equal(out.credit.availableCredit, 900);
     assert.deepEqual(out.aging, { current: 2000, days1to30: 0, days31to60: 0, days61to90: 650, over90: 0, pastDue: 650, unappliedCredits: 50 });
     assert.deepEqual(out.openInvoices.map((i: any) => [i.invoice, i.balance, i.daysPastDue]), [['100', 650, 75], ['101', 2000, 0]]);
-    assert.match(f.seen.find((s) => s.ido === 'SLArtrans')!.filter, /CustNum = ' {6}4' AND Active = 1/);
+    assert.match(f.seen.find((s) => s.ido === 'SLArtrans')!.filter, /^CustNum = ' {6}4'$/);
   });
 
   it('finds a customer by name', async () => {
@@ -175,5 +175,14 @@ describe('shipment tracking', () => {
     );
     assert.equal(out.shipments[1].packSlip, '55');
     assert.equal(out.shipments[1].carrier, 'UPS');
+  });
+});
+
+describe('order lookup by trailing digits', () => {
+  it('prefers the order whose number is exactly those digits', async () => {
+    const { byTrailingNumber } = await import('../src/tools/business.js');
+    const rows = [{ CoNum: 'DC00000168' }, { CoNum: 'DC00001168' }, { CoNum: 'DC00002168' }];
+    assert.deepEqual(byTrailingNumber(rows, '168'), [{ CoNum: 'DC00000168' }]);
+    assert.equal(byTrailingNumber(rows, '68').length, 3);
   });
 });

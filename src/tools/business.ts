@@ -92,6 +92,16 @@ export async function loadRows(
   }
 }
 
+/**
+ * Trailing digits match more than one order ("168" ends DC00000168 and DC00001168); keep the one
+ * whose number is exactly those digits, when there is one.
+ */
+export function byTrailingNumber<T extends Record<string, unknown>>(rows: T[], digits: string): T[] {
+  if (rows.length < 2 || !/^\d+$/.test(digits.trim())) return rows;
+  const exact = rows.filter((r) => Number(/(\d+)\s*$/.exec(String(r.CoNum ?? ''))?.[1] ?? NaN) === Number(digits.trim()));
+  return exact.length === 1 ? exact : rows;
+}
+
 export const inList = (values: string[]) => values.map(quote).join(',');
 
 /** Customer names (bill-to, sequence 0), by trimmed CustNum. */
@@ -146,6 +156,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       if (headers.length === 0 && order) {
         // A partial number, e.g. "3971" for DC00003971.
         ({ rows: headers } = await loadRows(client, 'SLCos', headerProps, `CoNum LIKE ${quote(`%${order.trim()}`)}`, { max: 10 }));
+        headers = byTrailingNumber(headers, order);
       }
       if (headers.length === 0) {
         return ok({ found: false, message: `No customer order matches ${order ? `order ${order}` : `customer PO ${customerPo}`}.` });

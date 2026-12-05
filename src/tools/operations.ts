@@ -6,6 +6,7 @@ import { guarded, ok } from './common.js';
 import {
   READ_ONLY,
   asOfDate,
+  byTrailingNumber,
   customerNames,
   day,
   daysBetween,
@@ -70,6 +71,7 @@ async function findOrders(client: SytelineClient, order: string | undefined, cus
   let { rows } = await loadRows(client, 'SLCos', props, order ? `CoNum = ${quote(rightJustify(order, 10))}` : `CustPo = ${quote(customerPo!)}`, { max: 10 });
   if (rows.length === 0 && order) {
     ({ rows } = await loadRows(client, 'SLCos', props, `CoNum LIKE ${quote(`%${order.trim()}`)}`, { max: 10 }));
+    rows = byTrailingNumber(rows, order);
   }
   return rows;
 }
@@ -122,13 +124,14 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       const cust = customers[0];
       const custNum = String(cust.CustNum);
 
-      // Active = 1 marks AR rows still open; paid-off invoices and their payments drop to 0.
+      // Every posted AR row for the customer: SLArtrans.Active does not mark open items (open
+      // invoices on the demo company have Active = 0), so balances are netted here instead.
       const { rows, truncated } = await loadRows(
         client,
         'SLArtrans',
         ['Type', 'InvNum', 'ApplyToInvNum', 'InvDate', 'DueDate', 'Amount', 'Freight', 'MiscCharges', 'SalesTax', 'SalesTax2', 'CoNum', 'Description'],
-        `CustNum = ${quote(custNum)} AND Active = 1`,
-        { orderBy: 'InvDate', max: 5000 }
+        `CustNum = ${quote(custNum)}`,
+        { orderBy: 'InvDate', max: 20000 }
       );
 
       type Invoice = { invoice: string; type: string; invoiceDate?: string; dueDate?: string; order?: string; original: number; applied: number; balance: number; daysPastDue: number };
