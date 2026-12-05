@@ -189,11 +189,11 @@ describe('customer and vendor names', () => {
 });
 
 describe('business tool queries', () => {
-  it('stock check counts only production (Type J) jobs as supply, and dates are YYYYMMDD', async () => {
+  it('stock check counts only job orders and production-schedule releases (Type J, R) as supply, and dates are YYYYMMDD', async () => {
     const f = fake({ SLItems: [{ Item: 'BIKE', Description: 'Bike', UM: 'EA' }] });
     const client = await connect(f.fetchImpl);
     await client.callTool({ name: 'syteline_stock_check', arguments: { item: 'BIKE' } });
-    assert.match(f.seen.find((s) => s.ido === 'SLJobs')?.filter ?? '', /Type = 'J'/);
+    assert.match(f.seen.find((s) => s.ido === 'SLJobs')?.filter ?? '', /Type IN \('J','R'\)/);
     await client.callTool({ name: 'syteline_late_orders', arguments: { asOf: '2024-01-15' } });
     assert.match(f.seen.find((s) => s.ido === 'SLCoitems' && /DueDate/.test(s.filter))?.filter ?? '', /DueDate < '20240115'/);
   });

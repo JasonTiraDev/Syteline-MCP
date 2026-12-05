@@ -339,8 +339,10 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
           client,
           'SLJobs',
           ['Job', 'Suffix', 'QtyReleased', 'QtyComplete', 'QtyScrapped', 'Stat', 'Whse', 'JobschEndDate', 'StartDate', 'JobDate'],
-          // Type J only: standard (S, current BOM/routing) and estimate jobs are also Firm, but make nothing.
-          `${itemFilter}${whseFilter} AND Type = 'J' AND Stat IN ('F','R')`,
+          // Job orders (J) and production-schedule releases (R) only, as APS counts fixed job supply
+          // (ApsFixedJobSupplyCRUD). Standard (S), estimate (E) and costing-alternative (A) jobs can be
+          // Firm too, but nothing is built from them.
+          `${itemFilter}${whseFilter} AND Type IN ('J','R') AND Stat IN ('F','R')`,
           { max: 2000 }
         )
       ]);
