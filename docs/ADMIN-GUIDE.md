@@ -53,7 +53,7 @@ Start everyone on `read-only`. Turn on `SYTELINE_CONFIRM_WRITES=true` before giv
 | **Customer credit changes** (in `customer-service` only) | Whoever takes the order shouldn't release their own credit holds | **Yes**: set `SYTELINE_LOCK_PROPERTIES` to your own list, or to an empty value to lift it. This works for the profile set in `SYTELINE_PROFILE`; single sign-on roles keep the lock |
 | **Deleting rows** (in `customer-service` and `planner`) | A delete can't be undone from the assistant | **Yes**: `SYTELINE_DELETE_IDOS`, e.g. `SLCoitems` |
 | **Filters with comments or semicolons** | No real question needs them, and they can be used to trick the field-hiding | No |
-| **Server methods hidden inside a read** (custom load methods, post-query commands) | They can change data | Custom load methods: add them to `SYTELINE_ALLOW_METHODS`. Post-query commands: only outside `read-only` |
+| **Server methods hidden inside a read** (custom load methods, post-query commands) | They can change data | Custom load methods: name them in `SYTELINE_ALLOW_METHODS` (in `read-only` they run only when named). Post-query commands: only outside `read-only` |
 
 When something is blocked, the assistant is told so and tells the user, naming the setting an administrator would change. Hidden fields are reported as "not available", never as blank or zero.
 

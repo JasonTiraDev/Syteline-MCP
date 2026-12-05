@@ -318,6 +318,11 @@ export function policyRefusal(
       if (key === 'postQueryCommand' && options.readOnly) {
         return `Post-query commands run IDO methods on every row and can change data, so this read-only server does not send them. Load the rows without postQueryCommand.`;
       }
+      // A custom load method is a stored procedure, which could change data too. A read-only server
+      // runs only those an administrator named in SYTELINE_ALLOW_METHODS.
+      if (key === 'customLoadMethod' && options.readOnly && policy.allowMethods.patterns.length === 0) {
+        return `Custom load methods run a stored procedure on the server, so this read-only server runs only those named in SYTELINE_ALLOW_METHODS. Load the rows without customLoadMethod, or tell the user; an administrator can add ${name} to SYTELINE_ALLOW_METHODS.`;
+      }
       if (!policy.allowMethods.test(name)) {
         return `This server's access policy does not allow the method ${name}, used here as a ${label}. Tell the user; an administrator can change SYTELINE_ALLOW_METHODS.`;
       }

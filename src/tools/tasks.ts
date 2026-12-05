@@ -64,7 +64,11 @@ export function describeTask(row: Row, finished: boolean) {
   const completed = timestamp(row.CompletionDate);
   const code = trim(row.TaskStatusCode).toUpperCase();
   const failed = finished && trim(row.CompletionStatus) !== '' && num(row.CompletionStatus) !== 0;
-  const status = finished ? (failed ? 'failed' : 'succeeded') : (ACTIVE_STATUS[code] ?? (code.toLowerCase() || 'queued'));
+  const status = finished
+    ? failed
+      ? 'failed'
+      : 'succeeded'
+    : (ACTIVE_STATUS[code] ?? (code.toLowerCase() || (started ? 'running' : 'queued')));
   const task: Record<string, unknown> = {
     taskNumber: num(row.TaskNumber),
     taskName: trim(row.TaskName),
@@ -117,8 +121,18 @@ export function registerTaskTools(server: McpServer, client: SytelineClient, opt
         ? []
         : (await loadRows(client, 'ActiveBGTasks', visible('ActiveBGTasks', ACTIVE_PROPS), where, { orderBy: 'TaskNumber DESC', max: 50 })).rows;
       const historyWhere = [where, failedOnly ? 'CompletionStatus <> 0' : ''].filter(Boolean).join(' AND ');
-      const finished = (await loadRows(client, 'BGTaskHistories', visible('BGTaskHistories', HISTORY_PROPS), historyWhere, { orderBy: 'TaskNumber DESC', max: taskNumber ? 1 : limit })).rows;
-      const tasks = [...active.map((r) => describeTask(r, false)), ...finished.map((r) => describeTask(r, true))];
+      const finished = (await loadRows(client, 'BGTaskHistories', visible('BGTaskHistories', HISTORY_PROPS), historyWhere, { orderBy: 'TaskNumber DESC', max: taskNumber ? 1 : limit + active.length })).rows;
+      // SyteLine writes a task's history row when it is submitted, with no completion date until it
+      // finishes. A queued or running task is reported once, from ActiveBGTasks.
+      const activeNumbers = new Set(active.map((r) => num(r.TaskNumber)));
+      const history = finished.filter((r) => !activeNumbers.has(num(r.TaskNumber)));
+      const tasks = [
+        ...active.map((r) => describeTask(r, false)),
+        ...history.map((r) => describeTask(r, trim(r.CompletionDate) !== ''))
+      ]
+        .sort((a, b) => Number(b.taskNumber) - Number(a.taskNumber))
+        .slice(0, taskNumber !== undefined ? 1 : limit);
+      const running = tasks.filter((t) => !['succeeded', 'failed'].includes(String(t.status))).length;
       if (taskNumber !== undefined && tasks.length === 0) {
         return fail(`No background task ${taskNumber} was found, queued, running or finished. Check the number; finished tasks can also be purged from the history.`);
       }
@@ -127,7 +141,9 @@ export function registerTaskTools(server: McpServer, client: SytelineClient, opt
         summary:
           taskNumber !== undefined
             ? `Task ${taskNumber} (${tasks[0]!.taskName}) ${tasks[0]!.status}.`
-            : `${active.length} queued or running, ${finished.length} finished shown${finished.length === limit ? ` (newest ${limit})` : ''}.`
+            : `${running} queued or running, ${tasks.length - running} finished shown${tasks.length === limit ? ` (newest ${limit})` : ''}.${
+                tasks.some((t) => t.status === 'queued') ? ' A task that stays queued for minutes usually means the task server (TaskMan) is not picking up work.' : ''
+              }`
       });
     })
   );

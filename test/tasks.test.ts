@@ -17,6 +17,8 @@ const DEFINITIONS: Row[] = [
 ];
 const ACTIVE: Row[] = [{ TaskNumber: '401', TaskName: 'AccountsReceivableAgingReport', TaskTypeCode: 'RPT', TaskStatusCode: 'RUNNING', RequestingUser: 'sa', SubmissionDate: '20261205 08:00:00.000', StartDate: '20261205 08:00:02.000' }];
 const HISTORY: Row[] = [
+  // SyteLine writes the history row at submit time, with no completion until the task finishes.
+  { TaskNumber: '401', TaskName: 'AccountsReceivableAgingReport', TaskTypeCode: 'RPT', RequestingUser: 'sa', SubmissionDate: '20261205 08:00:00.000', StartDate: null, CompletionDate: null, CompletionStatus: null },
   { TaskNumber: '400', TaskName: 'ue_LabDevExportJob', TaskTypeCode: 'IDOMTH', RequestingUser: 'sa', SubmissionDate: '20261205 07:59:00.000', StartDate: '20261205 07:59:01.000', CompletionDate: '20261205 07:59:11.000', CompletionStatus: '0', TaskParms1: 'abc,export' },
   { TaskNumber: '399', TaskName: 'AccountsReceivableAgingReport', TaskTypeCode: 'RPT', RequestingUser: 'sa', SubmissionDate: '20261205 07:00:00.000', StartDate: '20261205 07:00:01.000', CompletionDate: '20261205 07:00:03.000', CompletionStatus: '16', TaskErrorMsg: 'Invalid date' }
 ];
@@ -35,7 +37,7 @@ function fake() {
     const pick = (rows: Row[]) => {
       const name = /TaskName = '([^']+)'/.exec(filter)?.[1];
       const number = /TaskNumber = (\d+)/.exec(filter)?.[1];
-      return rows.filter((r) => (!name || r.TaskName === name) && (!number || r.TaskNumber === number) && (!/CompletionStatus <> 0/.test(filter) || r.CompletionStatus !== '0'));
+      return rows.filter((r) => (!name || r.TaskName === name) && (!number || r.TaskNumber === number) && (!/CompletionStatus <> 0/.test(filter) || (r.CompletionStatus !== null && r.CompletionStatus !== '0')));
     };
     if (path === 'load/BGTaskDefinitions') return Response.json({ Items: /LIKE/.test(filter) ? DEFINITIONS.slice(0, 1) : pick(DEFINITIONS) });
     if (path === 'load/ActiveBGTasks') return Response.json({ Items: pick(ACTIVE) });
@@ -61,8 +63,11 @@ describe('background task helpers', () => {
     assert.equal(timestamp('20261113 07:54:59.120'), '2026-11-13T07:54:59');
     assert.equal(timestamp(null), undefined);
   });
+  it('treats a history row with no completion as not finished', () => {
+    assert.equal(describeTask({ TaskNumber: '5', TaskName: 'x', CompletionStatus: null, CompletionDate: null }, false).status, 'queued');
+  });
   it('reports failures with their message and run time', () => {
-    const t = describeTask(HISTORY[1]!, true);
+    const t = describeTask(HISTORY[2]!, true);
     assert.equal(t.status, 'failed');
     assert.equal(t.error, 'Invalid date');
     assert.equal(t.runSeconds, 2);
@@ -78,6 +83,13 @@ describe('syteline_background_task_status', () => {
     const out = r.structuredContent as { tasks: Array<{ taskNumber: number; status: string }>; summary: string };
     assert.deepEqual(out.tasks.map((t) => [t.taskNumber, t.status]), [[401, 'running'], [400, 'succeeded'], [399, 'failed']]);
     assert.match(out.summary, /1 queued or running, 2 finished/);
+  });
+  it('reports a queued task once and keeps to the limit', async () => {
+    const { fetchImpl } = fake();
+    const client = await connect(fetchImpl);
+    const r = await client.callTool({ name: 'syteline_background_task_status', arguments: { limit: 2 } });
+    const out = r.structuredContent as { tasks: Array<{ taskNumber: number; status: string }> };
+    assert.deepEqual(out.tasks.map((t) => [t.taskNumber, t.status]), [[401, 'running'], [400, 'succeeded']]);
   });
   it('finds one task by number and lists only failures when asked', async () => {
     const { fetchImpl } = fake();
