@@ -1,6 +1,6 @@
 {
   "name": "syteline-mcp-server",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "description": "Model Context Protocol server for SyteLine / CloudSuite Industrial (Mongoose IDO REST API)",
   "type": "module",
   "main": "dist/index.js",
@@ -8,7 +8,9 @@
     "syteline-mcp-server": "./dist/index.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/make-executable.js",
@@ -18,7 +20,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
-    "bundle": "sh scripts/pack-bundle.sh"
+    "bundle": "sh scripts/pack-bundle.sh",
+    "check-version": "node scripts/check-version.mjs",
+    "eval": "node scripts/eval.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

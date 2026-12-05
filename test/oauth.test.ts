@@ -193,7 +193,7 @@ describe('OAuth resource-server mode', () => {
       assert.equal(t.exchanges[0].get('audience'), 'https://ionapi.example.com');
       const sytelineCalls = t.seen.filter((s) => s.path.includes('/load/'));
       assert.ok(sytelineCalls.length >= 2);
-      assert.ok(sytelineCalls.every((s) => s.authorization === 'sl-token-1'), 'SyteLine never sees the user token');
+      assert.ok(sytelineCalls.every((s) => s.authorization === 'Bearer sl-token-1'), 'SyteLine never sees the user token, and the exchanged one goes as Bearer');
       assert.equal(t.records[0].user, 'dave');
     } finally {
       await t.server.close();

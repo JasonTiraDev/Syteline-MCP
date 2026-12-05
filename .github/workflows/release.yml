@@ -1,0 +1,51 @@
+name: Release
+
+# Runs when a version tag is pushed (git tag v2.3.0 && git push origin v2.3.0).
+# Needs, in the repository settings:
+#   - secret NPM_TOKEN: an npm automation token for the account that owns syteline-mcp-server
+#   - variable PUBLISH_MCP_REGISTRY=true, once the npm package exists, to also publish server.json
+# Without NPM_TOKEN the npm step is skipped and the release still gets the .mcpb bundle.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write # create the GitHub release
+  id-token: write # npm provenance and MCP registry sign-in
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - name: Check the tag matches every version field
+        run: node scripts/check-version.mjs "${GITHUB_REF_NAME#v}"
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - name: Build the Claude Desktop bundle
+        run: sh scripts/pack-bundle.sh
+      - name: Publish to npm
+        if: ${{ env.NPM_TOKEN != '' }}
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+      - name: Create the GitHub release with the bundle
+        run: gh release create "$GITHUB_REF_NAME" syteline-mcp-server.mcpb --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Publish to the MCP registry
+        if: ${{ vars.PUBLISH_MCP_REGISTRY == 'true' }}
+        run: |
+          curl -sSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

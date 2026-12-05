@@ -5,7 +5,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 - **Answers, not just tables.** "Where is order 3971?", "Can we ship 50 FA-20000 this week?" and "What's late for Gilmore?" are each one tool call, with SyteLine's quirks (right-justified keys, line statuses, item-level job allocations) handled for you. Generic tools cover every other IDO, method, event and attached document.
 - **Each person acts as themselves.** Over HTTP, users sign in with their own SyteLine login, or Infor API Gateway / ION API passes their OAuth token through, so SyteLine's own permissions apply and changes carry their name.
 - **Safe to hand write access to.** Read-only mode, role profiles, allow and deny lists for IDOs, methods and events, a cap on rows per write, approval before every change, and a JSON-lines audit log of who asked for what.
-- **Runs anywhere.** One-click Claude Desktop extension, `npx`, Docker, or from source. Speaks the stateless 2026-07-28 MCP protocol and older (2025) clients, over stdio or Streamable HTTP.
+- **Runs anywhere.** Claude Desktop extension, Docker, or from source (an npm package for `npx` is set up to publish with the first release; until then, build from source). Speaks the stateless 2026-07-28 MCP protocol and older (2025) clients, over stdio or Streamable HTTP.
 
 ## Tools
 
@@ -43,7 +43,7 @@ Pick one. All need a SyteLine IDO Request Service URL (ends in `/IDORequestServi
 
 ### Claude Desktop, one click
 
-Build the extension with `npm run bundle` (from a source checkout, below) and open the resulting `syteline-mcp-server.mcpb`. Claude Desktop asks for the URL, configuration, your SyteLine login (the password goes to your system keychain), a profile (default `read-only`) and whether to approve every change (default on).
+Download `syteline-mcp-server.mcpb` from the latest [GitHub release](https://github.com/JasonTiraDev/Syteline-MCP/releases) once one is published, or build it yourself with `npm run bundle` from a source checkout (below). Open the file to install it. Claude Desktop asks for the URL, configuration, your SyteLine login (the password goes to your system keychain), a profile (default `read-only`) and whether to approve every change (default on).
 
 ### Any MCP client, local (stdio)
 
@@ -157,7 +157,7 @@ For CloudSuite, two set-ups make sense. **Behind Infor API Gateway**: let the ga
 
 A note on `passthrough`: it hands whatever bearer token arrives to SyteLine. That is what the MCP specification calls token passthrough, and it is not MCP authorization. Use it only where a trusted gateway in front has already authenticated the user, and prefer `oauth`.
 
-Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
+Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The IDO Request Service has no sign-out call, so a dropped session stays open in SyteLine until Mongoose's own idle timeout ends it; count on one SyteLine session (and license seat) per active user plus that timeout. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
 
 ## Configuration
 
@@ -187,7 +187,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_HTTP_PUBLIC_URL` | | public address of the server; required for `oauth` |
 | `SYTELINE_OAUTH_ISSUER` | | identity provider issuer URL; required for `oauth` |
 | `SYTELINE_OAUTH_PROFILE_MAP`, `SYTELINE_OAUTH_DEFAULT_PROFILE` | | role=profile pairs, strongest first; profile for users with none |
-| `SYTELINE_OAUTH_SYTELINE` | `service` | `service` or `exchange` |
+| `SYTELINE_OAUTH_SYTELINE` | `service` | `service`, or `exchange` (experimental: untested with a real identity provider and ION API; the exchanged token is sent as `Bearer` unless `SYTELINE_AUTH_SCHEME` says otherwise) |
 | `SYTELINE_OAUTH_EXCHANGE_TOKEN_URL`, `_CLIENT_ID`, `_CLIENT_SECRET` | | token endpoint and this server's client credentials, for `exchange` |
 | `SYTELINE_OAUTH_EXCHANGE_GRANT` | `token-exchange` | `token-exchange` (RFC 8693) or `on-behalf-of` (Entra ID) |
 | `SYTELINE_OAUTH_EXCHANGE_SCOPE`, `SYTELINE_OAUTH_EXCHANGE_AUDIENCE` | | what to ask for on the SyteLine side |
@@ -196,6 +196,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_OAUTH_SCOPES` | | scopes every token must carry |
 | `SYTELINE_OAUTH_USER_CLAIM`, `SYTELINE_OAUTH_ROLES_CLAIM` | `preferred_username,upn,email,unique_name,sub`; `roles,groups` | claims to read |
 | `SYTELINE_HTTP_API_KEY` | | required for `service` |
+| `SYTELINE_SERVICE_SESSIONS` | `1` | SyteLine sessions the shared service login may open (`service` and oauth `service` modes, max 20). Mongoose answers one request per session at a time, so more sessions let more people work at once. Extra sessions open only when needed; each may use a license seat |
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
 | `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |
@@ -210,7 +211,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security fields |
 | `full` | everything but the deny list | everything | all | all | security fields |
 
-With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's.
+With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's. When a profile allows no methods or no events, the method or event tool is left out of the tool list rather than offered and refused.
 
 **Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*`, `*Token*`, `*AuthCert*` (e-invoicing certificates such as SLPLKSeFUsers) and `*SyncHashKey*` are hidden in every IDO.
 
@@ -265,7 +266,7 @@ The server defaults to the `read-only` profile. Existing setups that write need 
 - IDO methods return whatever they return, so field hiding can't cover them. Keep methods that expose hidden fields off the allow list.
 - Field hiding matches property names. It is a convenience on top of SyteLine's own property security, not a replacement for it: check the IDOs your users reach for cost or other sensitive values under other names.
 - Clients that can't show approval prompts can't write when approvals are on (writes fail safely).
-- No signed releases, SBOM or published checksums yet.
+- No releases are published yet. The release workflow adds npm provenance once they are; there is no SBOM yet.
 
 ## Hardening checklist
 
@@ -289,10 +290,15 @@ npm test           # in-memory MCP client tests against a mocked SyteLine
 npm run typecheck
 npm run inspect    # MCP Inspector against the built server
 npm run bundle     # build syteline-mcp-server.mcpb
+npm run eval       # evaluation cases against a live SyteLine, compared with evals/baseline.json
 node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)
 ```
 
 `src/syteline/client.ts` holds all HTTP, auth and error handling, and sends a session's requests one at a time (Mongoose ends a session that gets overlapping requests). Tools live in `src/tools/` (`business.ts`, `read.ts`, `write.ts`, `files.ts`); the access policy is `src/policy.ts`, the audit log `src/audit.ts`, the HTTP transport `src/http.ts`, OAuth token checks `src/oauth.ts`. `ReferenceDocs/` has the IDORequestService Swagger spec and a Postman collection. [ROADMAP.md](ROADMAP.md) tracks what's next.
+
+**Evaluation set.** `evals/cases.json` holds business questions (order status, promise dates, late orders, credit, purchasing) and policy checks (refused user tables, hidden cost), each as a tool call with the answer fields worth pinning. `npm run eval` runs them against the SyteLine in `.env` and compares with `evals/baseline.json`; run it before a release, and after changing a tool or its description. `npm run eval -- --update` records new answers; review the diff before committing it. The baseline is for Infor's demo company (JTDEMO_DALS), so it only matches that data.
+
+**Releasing.** Set the version in `package.json`, `manifest.json`, `server.json` and `src/server.ts` (`npm run check-version` checks they agree), then push a tag such as `v2.3.0`. The release workflow tests, builds the `.mcpb` bundle and attaches it to a GitHub release, publishes to npm with provenance when the `NPM_TOKEN` secret is set, and publishes `server.json` to the MCP registry when the `PUBLISH_MCP_REGISTRY` variable is `true`.
 
 ## License
 

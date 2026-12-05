@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadConfig, type SytelineConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
-import { SytelineClient } from './syteline/client.js';
+import { ServiceSessions, SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
 import { createAuditSink } from './audit.js';
 import { ClientPool, createHttpHandler, loadHttpOptions, serveHttp, type HttpOptions } from './http.js';
@@ -30,12 +30,17 @@ try {
 }
 
 const audit = createAuditSink(config.auditLog);
+if (config.policy.hideProperties.patterns.length && config.policy.allowMethods.test('Any.Name') && !config.readOnly) {
+  log('Note: every IDO method is allowed, and method results are not filtered for hidden properties. Set SYTELINE_ALLOW_METHODS to the methods the assistant needs.');
+}
 const policyNote = `${config.readOnly ? ', read-only' : ''}${config.policy.summary ? `, policy: ${config.policy.summary}` : ''}${config.auditLog ? `, audit: ${config.auditLog}` : ''}`;
 let close: () => Promise<void>;
 
 if (httpOptions) {
   const pool = new ClientPool(config, audit);
-  const serviceClient = usesServiceLogin(httpOptions) ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
+  const serviceClient = usesServiceLogin(httpOptions)
+    ? new ServiceSessions(config, config.serviceSessions, globalThis.fetch, audit)
+    : undefined;
   // Each access profile's policy, for oauth mode, where a user's roles pick the profile.
   const profileConfigs = new Map<string, SytelineConfig>();
   const configForProfile = (profile: string) => {
@@ -48,6 +53,9 @@ if (httpOptions) {
   };
   const handler = createHttpHandler(config, httpOptions, { pool, serviceClient, configForProfile, audit });
   const served = await serveHttp(handler, httpOptions);
+  if (httpOptions.oauth?.syteline === 'exchange') {
+    log('Token exchange (SYTELINE_OAUTH_SYTELINE=exchange) is experimental: it has not been tested with a real identity provider and Infor ION API. SYTELINE_OAUTH_SYTELINE=service is the tested choice.');
+  }
   if (httpOptions.auth === 'passthrough') {
     log('Passthrough sign-in sends callers\' tokens to SyteLine unchecked. Run it only behind a gateway that has already authenticated them; SYTELINE_HTTP_AUTH=oauth is the MCP-standard choice.');
   }

@@ -15,7 +15,7 @@ import {
 } from '@modelcontextprotocol/server';
 import type { SytelineConfig } from './config.js';
 import { createServer } from './server.js';
-import { SytelineClient, SytelineError } from './syteline/client.js';
+import { ServiceSessions, SytelineClient, SytelineError } from './syteline/client.js';
 import type { AuditSink } from './audit.js';
 import { createJwtVerifier, createTokenExchanger, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
 import { log } from './log.js';
@@ -190,7 +190,8 @@ export function createHttpHandler(
   options: HttpOptions,
   deps: {
     pool: ClientPool;
-    serviceClient?: SytelineClient;
+    /** The shared service login: one client, or several sessions to spread requests over. */
+    serviceClient?: SytelineClient | ServiceSessions;
     /** The configuration (policy, read-only) for an access profile; oauth mode only. */
     configForProfile?: (profile: string) => SytelineConfig;
     verifier?: import('@modelcontextprotocol/server').OAuthTokenVerifier;
@@ -202,6 +203,8 @@ export function createHttpHandler(
   }
 ): (request: Request) => Promise<Response> {
   const limiter = deps.limiter ?? new SignInLimiter();
+  const service = (): SytelineClient | undefined =>
+    deps.serviceClient instanceof ServiceSessions ? deps.serviceClient.pick() : deps.serviceClient;
   const clientAddress = (request: Request): string => {
     if (options.trustProxy) {
       const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
@@ -276,10 +279,13 @@ export function createHttpHandler(
           } catch (error) {
             return bearerAuthChallengeResponse(error, { resourceMetadataUrl: metadataUrl });
           }
-          client = await deps.pool.forToken(sytelineToken, { identity: user, config: profileConfig });
+          // An exchanged token is an OAuth access token (ION API), which gateways expect as "Bearer <token>",
+          // unlike a Mongoose session token. SYTELINE_AUTH_SCHEME still wins when it is set.
+          client = await deps.pool.forToken(sytelineToken, { identity: user, config: { ...profileConfig, authScheme: profileConfig.authScheme || 'Bearer' } });
         } else {
-          if (!deps.serviceClient) return plain(500, 'No SyteLine service login is configured (SYTELINE_USERNAME / SYTELINE_PASSWORD).');
-          client = deps.serviceClient.actingAs(user, profileConfig);
+          const shared = service();
+          if (!shared) return plain(500, 'No SyteLine service login is configured (SYTELINE_USERNAME / SYTELINE_PASSWORD).');
+          client = shared.actingAs(user, profileConfig);
         }
       } else if (options.auth === 'service') {
         const address = clientAddress(request);
@@ -293,7 +299,7 @@ export function createHttpHandler(
           }
           return plain(401, 'A valid API key is required.', challenge);
         }
-        client = deps.serviceClient;
+        client = service();
       } else if (options.auth === 'passthrough') {
         const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim();
         if (!token) return plain(401, 'Send your SyteLine or ION API token as Authorization: Bearer <token>.', challenge);

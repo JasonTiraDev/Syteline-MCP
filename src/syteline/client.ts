@@ -74,6 +74,8 @@ interface Session {
    * clients do call tools in parallel, so requests on one session are sent one at a time.
    */
   queue: Promise<unknown>;
+  /** Requests queued or running on this session, for picking the least busy one. */
+  inFlight: number;
 }
 
 export class SytelineClient {
@@ -94,8 +96,14 @@ export class SytelineClient {
       token: config.token,
       tokenExpiresAt: config.token ? Number.POSITIVE_INFINITY : 0,
       tokenRequest: undefined,
-      queue: Promise.resolve()
+      queue: Promise.resolve(),
+      inFlight: 0
     };
+  }
+
+  /** Requests waiting for or using this client's SyteLine session. */
+  get load(): number {
+    return this.session.inFlight;
   }
 
   /**
@@ -249,7 +257,18 @@ export class SytelineClient {
     return { bytes, contentType, fileName: fileName ? decodeURIComponent(fileName) : undefined };
   }
 
+  /** Counts the request against this session from the start (sign-in included), so ServiceSessions can spread load. */
   private async send(path: string, options: RequestOptions, retried = false): Promise<Response> {
+    if (options.anonymous) return this.sendNow(path, options, retried);
+    this.session.inFlight++;
+    try {
+      return await this.sendNow(path, options, retried);
+    } finally {
+      this.session.inFlight--;
+    }
+  }
+
+  private async sendNow(path: string, options: RequestOptions, retried = false): Promise<Response> {
     const url = this.url(path, options.query);
     const headers: Record<string, string> = {
       'X-Infor-MongooseConfig': this.config.configName,
@@ -407,4 +426,23 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/**
+ * A few SyteLine sessions on one service login, for HTTP modes where many people share it.
+ * Mongoose answers one request per session at a time, so with a single session everyone waits in
+ * line; with several, each request goes to the least busy one. A session signs in only when it is
+ * first needed, so the extra ones (and the licenses they hold) are used only under load.
+ */
+export class ServiceSessions {
+  readonly clients: SytelineClient[];
+
+  constructor(config: SytelineConfig, size: number, fetchImpl: typeof fetch = globalThis.fetch, audit?: AuditSink) {
+    this.clients = Array.from({ length: Math.max(1, size) }, () => new SytelineClient(config, fetchImpl, { audit }));
+  }
+
+  /** The session with the fewest requests waiting; the first one when all are equal. */
+  pick(): SytelineClient {
+    return this.clients.reduce((best, c) => (c.load < best.load ? c : best), this.clients[0]);
+  }
 }

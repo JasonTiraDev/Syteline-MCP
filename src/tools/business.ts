@@ -46,7 +46,8 @@ export const day = (value: unknown): string | undefined => {
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The server's local date: after 6 PM in the Americas the UTC date is already tomorrow.
+const today = () => new Date().toLocaleDateString('en-CA');
 
 const asOfDate = z
   .string()

@@ -25,6 +25,9 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Security IDOs (SLUserNames, PortalUserNames, ESBSecurity*...) always denied, password, secret and token fields always hidden (found readable in the 2026-12-04 review)
 - [x] Cost mask covers SyteLine's cost buckets (AsmMatl, CgsTotal*, Der*Extended), and a dropped field is reported, not silently left out
 - [x] Throttle and log failed HTTP sign-ins; warn when signed in as sa
+- [x] Several service sessions over one login (SYTELINE_SERVICE_SESSIONS), so HTTP users don't wait in one line
+- [x] Leave out method and event tools a profile can't use
+- [x] Token exchange marked experimental; exchanged tokens sent as Bearer
 
 ## 3. Business-level tools
 
@@ -38,7 +41,8 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 
 - [x] Dockerfile for the HTTP server (built and run live against the sandbox)
 - [x] Desktop extension bundle (.mcpb) for one-click Claude Desktop install (`npm run bundle`, validated, run live)
-- [ ] Publish to npm (needs Jason's npm account)
+- [x] Release workflow: tag, test, .mcpb on a GitHub release, npm with provenance, MCP registry (v2.3.0)
+- [ ] Publish to npm (needs Jason's npm account: add the NPM_TOKEN secret and push a tag)
 - [x] MCP registry `server.json` (validated against the 2025-12-11 schema)
 - [ ] Publish to the MCP registry after npm; fix the outdated LobeHub listing
 - [x] README: install paths, client setup (Claude Desktop, Claude Code, claude.ai connector, Cursor, VS Code), hardening guide
@@ -48,4 +52,5 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [ ] Least-privilege demo user in the sandbox; rerun the showcase without `sa` (blocked: the sandbox has no license to assign a module to a new user, tried 2026-12-03; the user was created, refused at sign-in, and removed)
 - [x] Clear error when SyteLine refuses an unlicensed or disabled user
 - [ ] Live tests for every new feature against the sandbox
+- [x] Evaluation set: business questions and policy checks with a recorded baseline (`npm run eval`)
 - [x] Update the showcase page with business tools, per-user sign-in, hidden fields and the audit log

@@ -146,3 +146,44 @@ describe('failed sign-ins', () => {
     assert.ok(records.every((r) => r.user === 'zz_nouser' && r.args.address === '10.1.1.1'));
   });
 });
+
+describe('service sessions', () => {
+  it('spreads concurrent requests over several sessions on one login, opening them only when needed', async () => {
+    const { ServiceSessions } = await import('../src/syteline/client.js');
+    let signIns = 0;
+    let active = 0;
+    let peak = 0;
+    const fetchImpl: typeof fetch = async (input) => {
+      if (String(input).includes('/token/')) {
+        signIns++;
+        return Response.json({ Token: `tok-${signIns}` });
+      }
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 30));
+      active--;
+      return Response.json({ Items: [], MoreRowsExist: false });
+    };
+    const config = loadConfig({ ...CREDS, SYTELINE_SERVICE_SESSIONS: '3' });
+    const sessions = new ServiceSessions(config, config.serviceSessions, fetchImpl);
+    await sessions.pick().json('load/SLItems');
+    assert.equal(signIns, 1, 'one request, one session');
+    await Promise.all(Array.from({ length: 6 }, () => sessions.pick().json('load/SLItems')));
+    assert.equal(signIns, 3);
+    assert.equal(peak, 3, 'never more than one request per session at once, but three sessions in parallel');
+  });
+});
+
+describe('method and event tools', () => {
+  it('are left out when the profile allows no methods or events', async () => {
+    const cs = await toolNames({ SYTELINE_PROFILE: 'customer-service' });
+    assert.equal(cs.includes('syteline_invoke_method'), false);
+    assert.equal(cs.includes('syteline_fire_event'), true, 'customer-service allows ue_ events');
+    assert.equal(cs.includes('syteline_update_collection'), true);
+    const planner = await toolNames({ SYTELINE_PROFILE: 'planner', SYTELINE_ALLOW_EVENTS: '' });
+    assert.equal(planner.includes('syteline_invoke_method'), false);
+    assert.equal(planner.includes('syteline_fire_event'), false);
+    const custom = await toolNames({ SYTELINE_PROFILE: 'customer-service', SYTELINE_ALLOW_METHODS: 'SLCos.Credit*' });
+    assert.equal(custom.includes('syteline_invoke_method'), true);
+  });
+});
