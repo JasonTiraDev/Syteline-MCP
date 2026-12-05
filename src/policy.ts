@@ -67,14 +67,78 @@ export const DEFAULT_DENY_IDOS = SECURITY_DENY_IDOS;
 export const ALWAYS_HIDDEN_PROPERTIES = '*Password*,*Passwd*,*Secret*,*ApiKey*,*PrivateKey*,*Token*,*AuthCert*,*SyncHashKey*';
 
 /**
- * Personal and payment data no business question here needs: employees and payroll, bank
- * accounts, EFT and card details. Denied and hidden in every profile unless
- * SYTELINE_ALLOW_SENSITIVE=true. Checked against the IDO names of a CSI 10 demo database.
+ * Personal and payment data no business question here needs: employees, applicants and payroll,
+ * bank accounts and statements, EFT and wire files, and card payments. Denied in every profile
+ * unless SYTELINE_ALLOW_PERSONAL_DATA=true. Names checked against the IDO list of a live CSI 10
+ * (JTDEMO_DALS) and the Solution SDK's privacy utility (Rpt_*Privacy), which names the tables
+ * SyteLine itself treats as personal. SLPr* is spelled out because SLPrices, SLProjs and
+ * SLProdcodes share the prefix.
  */
-export const SENSITIVE_DENY_IDOS = 
-  '*Employee*,SLEmp*,*Payroll*,SLPrbanks*,SLPrChecks*,SLPrHrss*,SLPrLogs*,SLPrdecds*,SLPrparms*,SLPrtaxts*,SLPrtrx*,SLVchPrStax*,*Bank*,EFT*,JPEFT*,SLEFT*,SLArEftImport*,CCITrans*,*CreditCard*';
-export const SENSITIVE_HIDDEN_PROPERTIES = 
-  '*Ssn,BirthDate,Salary,*BankAcct*,*BankAccount*,*BankTransit*,TransitReference,EFTBankNum,BaBankNumber,*Zengin*,JPAccountOwnerName,JPAccountRef*,*CardNum*';
+export const SENSITIVE_DENY_IDOS = [
+  // Employees, self service, HR (SLEmpSalaries, SLEmpPrBanks, SLEmpI9s...) and applicants
+  '*Employee*',
+  'SLEmp*',
+  'SLApplicant*',
+  'SLAppRefs*',
+  // Payroll: employee bank deposits, checks, hours, deductions, transactions, tax forms
+  'SLPrbanks*',
+  'SLPrChecks*',
+  'SLPrHrss*',
+  'SLPrLogs*',
+  'SLPrdecds*',
+  'SLPrparms*',
+  'SLPrtaxts*',
+  'SLPrtrx*',
+  'SLVchPrStax*',
+  '*Payroll*',
+  'SLW2*',
+  'SL1099*',
+  // Bank accounts, statements and reconciliation; EFT and wire files
+  '*Bank*',
+  'EFT*',
+  'JPEFT*',
+  'SLEFT*',
+  'SLArEftImport*',
+  '*WirePost*',
+  // Card payments (CCITrans holds expiry dates and signatures; CCIParms and CCISystems the gateway setup)
+  'Cci*',
+  '*CreditCard*'
+].join(',');
+
+/**
+ * Personal and bank fields hidden in every IDO unless SYTELINE_ALLOW_PERSONAL_DATA=true. They also
+ * turn up in IDOs that stay readable: bank account and routing numbers on SLCustomers and SLVendors,
+ * and a 1099 vendor's tax ID can be a person's SSN. Narrow on purpose, so inventory "in transit"
+ * fields, GL accounts, credit limits and customer tax numbers stay visible.
+ */
+export const SENSITIVE_HIDDEN_PROPERTIES = [
+  'Ssn*',
+  '*Ssn',
+  'BirthDate',
+  'Salary',
+  '*BankAcct*',
+  '*BankAccount*',
+  '*BankTransit*',
+  '*BankRouting*',
+  '*Iban*',
+  'EFTBankNum',
+  'TransitReference',
+  'DepAccount',
+  'PrbankTransit',
+  'BaBankNumber',
+  '*Zengin*',
+  'JPAccountRef*',
+  'JPAccountOwnerName',
+  'JpAccountHolderName',
+  '*CardNum*',
+  // On vendors "Account" and "AccountName" are the EFT bank account (vendor.account in the SDK's EftPostCreateTT).
+  'SLVendor*.Account',
+  'SLVendor*.AccountName',
+  'SLVendor*.TaxRegNum*'
+].join(',');
+
+const SENSITIVE_IDOS = matcher(SENSITIVE_DENY_IDOS, false);
+const SECURITY_IDOS = matcher(SECURITY_DENY_IDOS, false);
 
 /** Customer fields the order desk must not change: credit limit and hold, terms, currency. */
 export const CUSTOMER_SERVICE_LOCKED = 'SLCustomers.Credit*,SLCustomers.*CreditHold*,SLCustomers.TermsCode,SLCustomers.CurrCode,SLCustomers.Corp*';
@@ -143,7 +207,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     if (fromProfile && fromEnv) return options.roleProfile ? both(fromProfile, fromEnv) : fromEnv;
     return fromProfile ?? fromEnv ?? matcher(undefined);
   };
-  const sensitive = /^(1|true|yes|on)$/i.test(env.SYTELINE_ALLOW_SENSITIVE ?? '');
+  const sensitive = /^(1|true|yes|on)$/i.test(env.SYTELINE_ALLOW_PERSONAL_DATA?.trim() ?? '');
   const policy: AccessPolicy = {
     allowIdos: allow('SYTELINE_ALLOW_IDOS'),
     // The security list always applies; the sensitive list unless allowed; SYTELINE_DENY_IDOS adds to them.
@@ -171,7 +235,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     extraHidden.length ? `hidden properties ${extraHidden.join(', ')}` : '',
     policy.lockProperties.patterns.length ? `locked properties ${policy.lockProperties.patterns.join(', ')}` : '',
     policy.deleteIdos.patterns.length || !policy.deleteIdos.test('Any') ? `deletes ${policy.deleteIdos.patterns.join(', ') || 'none'}` : '',
-    sensitive ? 'sensitive data allowed' : ''
+    sensitive ? 'personal and bank data allowed' : ''
   ].filter(Boolean);
   policy.summary = parts.length ? parts.join('; ') : undefined;
   return policy;
@@ -192,7 +256,10 @@ export function policyRefusal(
   const writes = WRITE_TOOLS.has(tool);
   if (ido) {
     if (policy.denyIdos.test(ido) || !policy.allowIdos.test(ido)) {
-      return `This server's access policy does not allow the IDO ${ido}. Tell the user; an administrator can change SYTELINE_ALLOW_IDOS or SYTELINE_DENY_IDOS.`;
+      const personal = SENSITIVE_IDOS.test(ido) && !SECURITY_IDOS.test(ido);
+      return personal
+        ? `${ido} holds personal, payroll or bank data, which this server keeps from the assistant. Tell the user; an administrator can set SYTELINE_ALLOW_PERSONAL_DATA=true for an HR or payroll assistant.`
+        : `This server's access policy does not allow the IDO ${ido}. Tell the user; an administrator can change SYTELINE_ALLOW_IDOS or SYTELINE_DENY_IDOS.`;
     }
     if (writes && tool !== 'syteline_invoke_method' && !policy.writeIdos.test(ido)) {
       return `This server's access policy does not allow changes to ${ido} (allowed: ${policy.writeIdos.patterns.join(', ')}). Reading it is fine. Tell the user; an administrator can change SYTELINE_WRITE_IDOS.`;

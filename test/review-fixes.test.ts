@@ -112,8 +112,11 @@ describe('sensitive data and role profiles', () => {
     assert.ok(isHidden(p, 'SLVendors', 'BankTransitNum'));
     assert.ok(isHidden(p, 'SLCustomers', 'BankAcctNo'));
     assert.ok(isHidden(p, 'SLEmployees', 'Ssn'));
+    assert.ok(isHidden(p, 'SLVendors', 'Account'), 'a vendor\'s Account is its EFT bank account');
+    assert.equal(isHidden(p, 'SLCustomers', 'CreditLimit'), false);
+    assert.match(policyRefusal(p, 'syteline_load_collection', { ido: 'SLEmployees' }) ?? '', /SYTELINE_ALLOW_PERSONAL_DATA/);
     assert.equal(isHidden(p, 'SLCustomers', 'BusinessName'), false);
-    const allowed = loadPolicy({ SYTELINE_PROFILE: 'full', SYTELINE_ALLOW_SENSITIVE: 'true' }, 100);
+    const allowed = loadPolicy({ SYTELINE_PROFILE: 'full', SYTELINE_ALLOW_PERSONAL_DATA: 'true' }, 100);
     assert.equal(policyRefusal(allowed, 'syteline_load_collection', { ido: 'SLEmployees' }), undefined);
     assert.equal(isHidden(allowed, 'SLVendors', 'BankTransitNum'), false);
   });
