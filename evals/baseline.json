@@ -74,7 +74,50 @@
     ]
   },
   "read-only-default": {
-    "count": 9,
+    "count": 13,
     "hasWriteTools": false
+  },
+  "customer-credit": {
+    "found": true,
+    "customer.name": "Gilmore Two Wheelers",
+    "credit.creditHold": false,
+    "credit.creditLimit": 750000,
+    "credit.postedBalance": 13703.65,
+    "syteLineOutstandingAR": 13703.65,
+    "credit.openOrderBalance": 358895.28,
+    "credit.overLimit": false,
+    "aging.pastDue": 13703.65,
+    "aging.over90": 13703.65
+  },
+  "customer-credit-by-name": {
+    "found": true,
+    "customer.customer": "1",
+    "credit.postedBalance": 3534.37
+  },
+  "expedite-pos": {
+    "summary.lines": 22,
+    "summary.lateLines": 22,
+    "summary.vendors": 3,
+    "summary.linesHoldingUpOrders": 1,
+    "byVendor.0.vendor": "17",
+    "expediteFirst.0.po": "DP00000325"
+  },
+  "late-jobs": {
+    "summary.jobs": 48,
+    "summary.lateJobs": 48,
+    "summary.quantityRemaining": 24921,
+    "mostLate.0.job": "DJ00000097"
+  },
+  "late-jobs-hidden-wip": {
+    "summary.lateJobs": 48,
+    "summary.wipValue": null
+  },
+  "shipment-tracking": {
+    "found": true,
+    "order.order": "DC00000168",
+    "summary.shipments": 2,
+    "summary.quantityShipped": 510,
+    "shipments.0.shipmentId": 1,
+    "shipments.0.carrier": "Swift Transportation"
   }
 }

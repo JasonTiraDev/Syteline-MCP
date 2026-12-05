@@ -35,6 +35,10 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] `syteline_stock_check`: an item's stock by warehouse, open demand and open supply, with a coverage answer
 - [x] `syteline_late_orders`: past-due open lines across customers, grouped by item and customer
 - [x] Keep the generic tools for anything else
+- [x] `syteline_customer_credit`: credit limit and hold, AR balance and aging (matches SyteLine's own outstanding AR), open orders, exposure (v2.4.0)
+- [x] `syteline_late_purchase_orders`: late PO lines to expedite, ranked by what they hold up (v2.4.0)
+- [x] `syteline_job_status`: job progress, current operation, material shortages, WIP; or a list of open or late jobs (v2.4.0)
+- [x] `syteline_shipment_tracking`: shipments by order, PO, shipment ID or customer, with carrier and tracking (v2.4.0)
 - [x] Send requests on one SyteLine session one at a time (Mongoose deletes a session that gets overlapping requests, found live) and sign in again when SyteLine ends a session
 
 ## 4. Packaging and reach
