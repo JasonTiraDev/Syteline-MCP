@@ -131,6 +131,8 @@ describe('insight tools', () => {
     const all = data(await client.callTool({ name: 'syteline_planning_exceptions', arguments: { from: '2018-01-01', to: '2026-12-31' } }));
     assert.equal(all.count, 3);
     assert.deepEqual(all.byMessage, { 'Rcpt Projected Late N Days': 1, 'Rqmt Projected Late N Days': 1, 'Receipt Not Needed': 1 });
+    const none = data(await client.callTool({ name: 'syteline_planning_exceptions', arguments: { item: 'ZZ' } }));
+    assert.match(none.message, /try an earlier from date/);
     assert.equal(all.exceptions[0].date, '2024-01-05');
     assert.equal(all.exceptions[0].reference, 'PO DP00000328-1');
     assert.equal(seen.find((s) => s.path.endsWith('ExceptionViews'))!.query.get('clmParam'), '20180101,20261231,');

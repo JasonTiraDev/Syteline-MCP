@@ -138,7 +138,7 @@ export function registerInsightTools(server: McpServer, client: SytelineClient):
       title: 'Would an order exceed credit?',
       description: [
         'Would an order of this amount put the customer over their credit limit? Runs SyteLine\'s order-entry credit check (SLCustomers.CustomerCreditCheckSp), the same check that warns a user entering an order.',
-        'Returns whether the limit would be exceeded, the limit, what SyteLine counts as left under it, credit hold and its reason, and whether a letter of credit is required. For the AR aging and open invoices behind it, use syteline_customer_credit; the two can differ, because this check uses SyteLine\'s own balance rules.'
+        'Returns whether the limit would be exceeded, the limit, what SyteLine counts as left under it (the limit less posted AR, not counting open orders), credit hold and its reason, and whether a letter of credit is required. For the AR aging and open invoices behind it, use syteline_customer_credit; the two can differ, because this check uses SyteLine\'s own balance rules.'
       ].join('\n'),
       inputSchema: z.object({
         customer: z.string().min(1).max(60).describe('Customer number, e.g. "4", or part of the name.'),
@@ -177,7 +177,7 @@ export function registerInsightTools(server: McpServer, client: SytelineClient):
     {
       title: 'AR and AP to-do counts',
       description:
-        'What is waiting in accounts receivable and payable? The counts SyteLine\'s AR and AP hubs show: unpaid and unposted invoices, unposted payments, RMAs, customers over their credit limit, unpaid and unposted vouchers, unvouchered receipts and landed costs, approved requisition lines. Counts only; use syteline_load_collection on SLArtrans or SLAptrxs for the rows.',
+        'What is waiting in accounts receivable and payable? The counts SyteLine\'s AR and AP hubs show: unpaid and unposted invoices, unposted payments, RMAs, customers over their credit limit, unpaid and unposted vouchers, unvouchered receipts and landed costs, approved requisition lines. Counts only; use syteline_load_collection on SLArtrans or SLAptrxs for the rows. "Customers over credit limit" is SyteLine\'s own count and can differ from syteline_credit_check (which adds the order amount) and syteline_customer_credit (which adds open orders); say which one an answer comes from.',
       inputSchema: z.object({}),
       annotations: READ_ONLY
     },
@@ -257,7 +257,7 @@ export function registerInsightTools(server: McpServer, client: SytelineClient):
       });
       const byMessage: Record<string, number> = {};
       for (const r of matching) {
-        const kind = trim(r.UbExceptionMessage).replace(/\d+/g, 'N');
+        const kind = trim(r.UbExceptionMessage).replace(/\d+/g, 'N').replace(/\bDay\b/g, 'Days');
         byMessage[kind] = (byMessage[kind] ?? 0) + 1;
       }
       return ok({
@@ -267,6 +267,11 @@ export function registerInsightTools(server: McpServer, client: SytelineClient):
         byMessage,
         exceptions,
         ...(matching.length > limit ? { truncated: `${matching.length - limit} more not listed; narrow by item, planner or message.` } : {}),
+        ...(matching.length === 0
+          ? {
+              message: `No planning exceptions${rows.length ? ' match' : ''} between ${start} and ${end}. That does not prove the plan is clean: if the plan was last run earlier, try an earlier from date.`
+            }
+          : {}),
         ...(moreRowsExist ? { note: `SyteLine returned only the first ${rows.length} exceptions; narrow the dates for the rest.` } : {})
       });
     })

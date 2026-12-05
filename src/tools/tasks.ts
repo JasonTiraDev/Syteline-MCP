@@ -148,11 +148,12 @@ export function registerTaskTools(server: McpServer, client: SytelineClient, opt
           .sort((a, b) => b.failed - a.failed || b.runs - a.runs)
           .slice(0, limit);
         const failures = tasks.reduce((n, t) => n + t.failed, 0);
+        const runs = tasks.reduce((n, t) => n + t.runs, 0);
         return ok({
           from: start,
           to: end,
           tasks,
-          summary: `${tasks.length} task name${tasks.length === 1 ? '' : 's'} ran ${tasks.reduce((n, t) => n + t.runs, 0)} times from ${start} to ${end}; ${failures} failed.`
+          summary: `${tasks.length} task name${tasks.length === 1 ? '' : 's'} ran ${runs} time${runs === 1 ? '' : 's'} from ${start} to ${end}; ${failures} failed.`
         });
       }
       const filters: string[] = [];
