@@ -79,6 +79,10 @@ describe('loads cannot run methods past the policy', () => {
     assert.match(policyRefusal(cs, 'syteline_load_collection', { ido: 'SLItems', postQueryCommand: 'DoIt(FP(Item))' }) ?? '', /SLItems\.DoIt/);
     const full = loadPolicy({ SYTELINE_PROFILE: 'full' }, 100);
     assert.equal(policyRefusal(full, 'syteline_load_collection', { ido: 'SLItems', customLoadMethod: 'MyClm' }), undefined);
+    // A read-only server runs only custom load methods an administrator named.
+    assert.match(policyRefusal(full, 'syteline_load_collection', { ido: 'SLItems', customLoadMethod: 'MyClm' }, { readOnly: true }) ?? '', /SYTELINE_ALLOW_METHODS/);
+    const named = loadPolicy({ SYTELINE_PROFILE: 'read-only', SYTELINE_ALLOW_METHODS: 'SLItems.MyClm' }, 100);
+    assert.equal(policyRefusal(named, 'syteline_load_collection', { ido: 'SLItems', customLoadMethod: 'MyClm' }, { readOnly: true }), undefined);
   });
 
   it('never sends the post-query command from a read-only server', async () => {

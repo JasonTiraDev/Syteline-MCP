@@ -13,6 +13,8 @@ export interface AccessPolicy {
   /** Methods as "IDO.Method". */
   allowMethods: Matcher;
   allowEvents: Matcher;
+  /** Background tasks (BGTaskDefinitions.TaskName) syteline_submit_background_task may submit. */
+  allowTasks: Matcher;
   /** Most rows one syteline_update_collection call may change. */
   maxWriteRows: number;
   /** Properties never read, filtered on or written: "Prop" or "IDO.Prop" patterns. */
@@ -167,14 +169,16 @@ export const PROFILES: Record<string, Partial<Record<PolicyEnvKey, string>> & { 
     SYTELINE_LOCK_PROPERTIES: CUSTOMER_SERVICE_LOCKED,
     SYTELINE_DELETE_IDOS: '',
     SYTELINE_ALLOW_METHODS: '',
-    SYTELINE_ALLOW_EVENTS: 'ue_*'
+    SYTELINE_ALLOW_EVENTS: 'ue_*',
+    SYTELINE_ALLOW_TASKS: ''
   },
   // Planning: items, warehouses, jobs and purchase orders.
   planner: {
     SYTELINE_WRITE_IDOS: 'SLItems,SLItemwhses,SLJobs,SLJobmatls,SLJobRoutes,SLPos,SLPoitems',
     SYTELINE_DELETE_IDOS: '',
     SYTELINE_ALLOW_METHODS: '',
-    SYTELINE_ALLOW_EVENTS: 'ue_*'
+    SYTELINE_ALLOW_EVENTS: 'ue_*',
+    SYTELINE_ALLOW_TASKS: ''
   }
 };
 
@@ -184,6 +188,7 @@ type PolicyEnvKey =
   | 'SYTELINE_WRITE_IDOS'
   | 'SYTELINE_ALLOW_METHODS'
   | 'SYTELINE_ALLOW_EVENTS'
+  | 'SYTELINE_ALLOW_TASKS'
   | 'SYTELINE_HIDE_PROPERTIES'
   | 'SYTELINE_LOCK_PROPERTIES'
   | 'SYTELINE_DELETE_IDOS';
@@ -231,6 +236,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     deleteIdos: allow('SYTELINE_DELETE_IDOS'),
     allowMethods: allow('SYTELINE_ALLOW_METHODS'),
     allowEvents: allow('SYTELINE_ALLOW_EVENTS'),
+    allowTasks: allow('SYTELINE_ALLOW_TASKS'),
     maxWriteRows,
     hideProperties: matcher(
       [ALWAYS_HIDDEN_PROPERTIES, sensitive ? '' : SENSITIVE_HIDDEN_PROPERTIES, joined('SYTELINE_HIDE_PROPERTIES')].filter(Boolean).join(','),
@@ -245,6 +251,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
   };
   const methods = env.SYTELINE_ALLOW_METHODS ?? profile.SYTELINE_ALLOW_METHODS;
   const events = env.SYTELINE_ALLOW_EVENTS ?? profile.SYTELINE_ALLOW_EVENTS;
+  const tasks = env.SYTELINE_ALLOW_TASKS ?? profile.SYTELINE_ALLOW_TASKS;
   const extraHidden = matcher(joined('SYTELINE_HIDE_PROPERTIES'), false).patterns;
   const parts = [
     profileName !== 'full' && profileName !== 'read-only' ? `profile ${profileName}` : '',
@@ -252,6 +259,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     policy.writeIdos.patterns.length ? `writes to ${policy.writeIdos.patterns.join(', ')}` : '',
     methods !== undefined ? `methods ${policy.allowMethods.patterns.join(', ') || 'none'}` : '',
     events !== undefined ? `events ${policy.allowEvents.patterns.join(', ') || 'none'}` : '',
+    tasks !== undefined ? `background tasks ${policy.allowTasks.patterns.join(', ') || 'none'}` : '',
     extraHidden.length ? `hidden properties ${extraHidden.join(', ')}` : '',
     policy.lockProperties.patterns.length ? `locked properties ${policy.lockProperties.patterns.join(', ')}` : '',
     policy.deleteIdos.patterns.length || !policy.deleteIdos.test('Any') ? `deletes ${policy.deleteIdos.patterns.join(', ') || 'none'}` : '',
@@ -310,6 +318,11 @@ export function policyRefusal(
       if (key === 'postQueryCommand' && options.readOnly) {
         return `Post-query commands run IDO methods on every row and can change data, so this read-only server does not send them. Load the rows without postQueryCommand.`;
       }
+      // A custom load method is a stored procedure, which could change data too. A read-only server
+      // runs only those an administrator named in SYTELINE_ALLOW_METHODS.
+      if (key === 'customLoadMethod' && options.readOnly && policy.allowMethods.patterns.length === 0) {
+        return `Custom load methods run a stored procedure on the server, so this read-only server runs only those named in SYTELINE_ALLOW_METHODS. Load the rows without customLoadMethod, or tell the user; an administrator can add ${name} to SYTELINE_ALLOW_METHODS.`;
+      }
       if (!policy.allowMethods.test(name)) {
         return `This server's access policy does not allow the method ${name}, used here as a ${label}. Tell the user; an administrator can change SYTELINE_ALLOW_METHODS.`;
       }
@@ -324,6 +337,14 @@ export function policyRefusal(
   if (tool === 'syteline_fire_event' && typeof args.eventName === 'string' && !policy.allowEvents.test(args.eventName)) {
     return `This server's access policy does not allow firing ${args.eventName}. Tell the user; an administrator can change SYTELINE_ALLOW_EVENTS.`;
   }
+  if (tool === 'syteline_submit_background_task') {
+    if (options.readOnly) {
+      return 'Background tasks run reports and utilities that can change data, so this read-only server does not submit them. Tell the user.';
+    }
+    if (typeof args.taskName === 'string' && !policy.allowTasks.test(args.taskName.trim())) {
+      return `This server's access policy does not allow submitting the background task ${args.taskName}. Tell the user; an administrator can change SYTELINE_ALLOW_TASKS.`;
+    }
+  }
   if (tool === 'syteline_update_collection' && Array.isArray(args.changes) && args.changes.length > policy.maxWriteRows) {
     return `This call changes ${args.changes.length} rows; the server allows at most ${policy.maxWriteRows} per call (SYTELINE_MAX_WRITE_ROWS). Split it, and confirm the larger change with the user first.`;
   }
@@ -335,7 +356,8 @@ export const WRITE_TOOLS = new Set([
   'syteline_invoke_method',
   'syteline_fire_event',
   'syteline_upload_document',
-  'syteline_upload_file'
+  'syteline_upload_file',
+  'syteline_submit_background_task'
 ]);
 
 /** Whether a property of an IDO is hidden by the policy ("Prop" or "IDO.Prop" patterns). */

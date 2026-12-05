@@ -6,11 +6,12 @@ import { registerWriteTools } from './tools/write.js';
 import { registerFileTools } from './tools/files.js';
 import { registerBusinessTools } from './tools/business.js';
 import { registerOperationsTools } from './tools/operations.js';
+import { registerTaskTools } from './tools/tasks.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.5.0';
+export const SERVER_VERSION = '2.6.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =
@@ -22,7 +23,7 @@ const ICON = { src: `data:image/svg+xml;base64,${Buffer.from(ICON_SVG).toString(
 const INSTRUCTIONS = `Tools for a SyteLine / CloudSuite Industrial ERP through its Mongoose IDO REST API.
 The server signs in by itself; there is no login step.
 
-Common questions have their own tools, which take care of the IDOs and their quirks: syteline_order_status (where is an order), syteline_stock_check (can we ship an item, and when), syteline_late_orders (what is late), syteline_customer_credit (credit, AR balance and aging), syteline_late_purchase_orders (which POs to expedite), syteline_job_status (job progress, shortages and WIP), syteline_shipment_tracking (what shipped and its tracking). Prefer them, and use the IDO tools below for anything else.
+Common questions have their own tools, which take care of the IDOs and their quirks: syteline_order_status (where is an order), syteline_stock_check (can we ship an item, and when), syteline_late_orders (what is late), syteline_customer_credit (credit, AR balance and aging), syteline_late_purchase_orders (which POs to expedite), syteline_job_status (job progress, shortages and WIP), syteline_shipment_tracking (what shipped and its tracking), syteline_background_task_status (did a report or utility run, and did it fail). Prefer them, and use the IDO tools below for anything else.
 
 Working with IDOs:
 - Data lives in IDO collections. Standard ones are prefixed SL: SLItems, SLItemwhses, SLCustomers, SLVendors, SLCos (order headers), SLCoitems (order lines), SLPos, SLPoitems, SLJobs, SLJobmatls, SLItemLocs. IDO and property names are case-sensitive.
@@ -34,7 +35,8 @@ Working with IDOs:
 
 Changing data:
 - Load the row first. syteline_update_collection needs each row's _ItemId to update or delete it.
-- Writes run IDO business logic and table triggers, but not the form's own scripts (defaults such as price lookup or converted quantities that the form fills in). Prefer changing existing rows to inserting new ones. Confirm with the user before deleting, changing many rows, or calling a method or event you are unsure about.`;
+- Writes run IDO business logic and table triggers, but not the form's own scripts (defaults such as price lookup or converted quantities that the form fills in). Prefer changing existing rows to inserting new ones. Confirm with the user before deleting, changing many rows, or calling a method or event you are unsure about.
+- syteline_submit_background_task queues a report or utility on the task server and returns a task number at once; follow it with syteline_background_task_status. Utilities can post or purge data, so say what a task does before submitting it.`;
 
 export interface CreateServerOptions {
   /** Override the client, e.g. with a mocked fetch in tests. */
@@ -70,6 +72,7 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
   registerBusinessTools(server, client);
   registerOperationsTools(server, client);
   registerFileTools(server, client, { includeWrites: !config.readOnly });
+  registerTaskTools(server, client, { includeSubmit: !config.readOnly });
   if (!config.readOnly) registerWriteTools(server, client);
   registerResources(server, client);
   registerPrompts(server, client);

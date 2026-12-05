@@ -18,6 +18,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 | `syteline_late_purchase_orders` | Past-due open PO lines to expedite, with vendor, buyer, and what each is holding up (open customer-order demand vs stock, or the job or order it was bought for); narrow by vendor, item, warehouse, buyer, or look ahead N days | read |
 | `syteline_job_status` | A job's status, quantities, schedule and lateness, operations with the current one, materials with shortages, and WIP by cost bucket; or a list of open (or late) jobs with totals | read |
 | `syteline_shipment_tracking` | Shipments for an order, customer PO, shipment ID, or a customer over a date range: what shipped per line, carrier, tracking number and link, PRO number, packages and weight | read |
+| `syteline_background_task_status` | Whether background tasks (reports and utilities) are queued, running, succeeded or failed, with run time, error message and report output; one task by number, or recent tasks by name or user | read |
 | `syteline_load_collection` | Query rows from any IDO with filter, sort, paging | read |
 | `syteline_get_ido_info` | Describe an IDO's properties, keys and sub-collections | read |
 | `syteline_list_configurations` | List Mongoose configuration names | read |
@@ -29,6 +30,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 | `syteline_fire_event` | Fire an AES event | write |
 | `syteline_upload_document` | Attach a document to a row | write |
 | `syteline_upload_file` | Replace a binary property | write |
+| `syteline_submit_background_task` | Queue a report or utility on the task server (`SLJobQueues.BGTaskSubmitSp`) and return its task number | write |
 
 Read tools are marked read-only so clients can auto-approve them; write tools are marked destructive so clients ask first. Results come back as structured content and as JSON text. Errors come back as `isError` results that say what to fix.
 
@@ -177,6 +179,7 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_WRITE_IDOS` | all | IDOs that writes may target |
 | `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*`. Also applies to custom load methods and post-query commands in `syteline_load_collection` |
 | `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
+| `SYTELINE_ALLOW_TASKS` | all | background tasks `syteline_submit_background_task` may submit, by `BGTaskDefinitions.TaskName`, e.g. `AccountsReceivableAging*,ItemAvailability*`. A task that runs an IDO method (type `IDOMTH`) must also pass `SYTELINE_ALLOW_METHODS` and the IDO deny list for that method |
 | `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
 | `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; adds to the profile's; see below |
 | `SYTELINE_LOCK_PROPERTIES` | `customer-service`: customer credit limit and hold, terms, currency | properties that can be read but not changed, as `Name` or `IDO.Name`. Replaces the profile's list (empty lifts it); for an SSO role's profile it only adds |
@@ -210,20 +213,20 @@ SyteLine allows one session per user, and a session answers one request at a tim
 
 ### Profiles
 
-| Profile | Reads | Writes | Methods | Events | Hidden |
-|---|---|---|---|---|---|
-| `read-only` (default) | everything but the deny list | none (write tools hidden) | none | none | security fields |
-| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | security fields, cost and margin |
-| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security fields |
-| `full` | everything but the deny list | everything | all | all | security fields |
+| Profile | Reads | Writes | Methods | Events | Background tasks | Hidden |
+|---|---|---|---|---|---|---|
+| `read-only` (default) | everything but the deny list | none (write tools hidden) | none | none | status only | security fields |
+| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | status only | security fields, cost and margin |
+| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | status only | security fields |
+| `full` | everything but the deny list | everything | all | all | all | security fields |
 
-With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit allow lists (`SYTELINE_ALLOW_*`, `SYTELINE_WRITE_IDOS`, `SYTELINE_DELETE_IDOS`) replace the profile's; deny, hide and lock lists add to it. For a profile picked by a user's single sign-on role, allow lists can only narrow it, so a setting meant for the base configuration never widens what a role may do. The `customer-service` profile can edit customers but not their credit limit, credit hold, terms or currency, and neither role profile can delete rows. When a profile allows no methods or no events, the method or event tool is left out of the tool list rather than offered and refused.
+With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit allow lists (`SYTELINE_ALLOW_*`, `SYTELINE_WRITE_IDOS`, `SYTELINE_DELETE_IDOS`) replace the profile's; deny, hide and lock lists add to it. For a profile picked by a user's single sign-on role, allow lists can only narrow it, so a setting meant for the base configuration never widens what a role may do. The `customer-service` profile can edit customers but not their credit limit, credit hold, terms or currency, and neither role profile can delete rows. When a profile allows no methods, events or background tasks, that tool is left out of the tool list rather than offered and refused. To let a role run a few reports, add them, e.g. `SYTELINE_ALLOW_TASKS=AccountsReceivableAging*` with `planner`.
 
 **Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*`, `*Token*`, `*AuthCert*` (e-invoicing certificates such as SLPLKSeFUsers) and `*SyncHashKey*` are hidden in every IDO.
 
 **Personal and bank data.** Unless the profile ends in `+personal` (for example `SYTELINE_OAUTH_PROFILE_MAP=ERP.HR=read-only+personal`) or `SYTELINE_ALLOW_PERSONAL_DATA=true` (the whole server), these IDOs are also refused in every profile: employees, applicants and payroll (`*Employee*`, `SLEmp*`, `SLApplicant*`, the `SLPr*` payroll tables, `*Payroll*`, `SLW2*`, `SL1099*`), bank accounts and statements (`*Bank*`), EFT and wire files, and card payments (`Cci*`, `*CreditCard*`). Fields such as SSN, `BirthDate`, `Salary`, bank account, routing, transit and IBAN numbers, card numbers, and on vendors `Account`, `AccountName` and `TaxRegNum*` (a 1099 vendor's tax ID can be a person's SSN) are hidden in every IDO. The names come from a CSI 10 demo database and the Solution SDK's privacy utility. Custom IDOs, user-defined fields and IDO methods can still carry such data, so give the assistant a SyteLine user with no HR, payroll or bank rights.
 
-**Methods inside reads.** `syteline_load_collection` can name a custom load method or a post-query command, both of which run an IDO method on the server. Both are held to `SYTELINE_ALLOW_METHODS`, and post-query commands are refused outright when the server is read-only. Filters and sorts with comments (`--`, `/* */`), semicolons or unbalanced quotes are refused before anything is sent.
+**Methods inside reads.** `syteline_load_collection` can name a custom load method or a post-query command, both of which run an IDO method on the server. Both are held to `SYTELINE_ALLOW_METHODS`. When the server is read-only, post-query commands are refused outright, and custom load methods run only when `SYTELINE_ALLOW_METHODS` names them. Filters and sorts with comments (`--`, `/* */`), semicolons or unbalanced quotes are refused before anything is sent.
 
 **Super users.** The server logs a warning when it signs in to SyteLine as `sa` (or `admin`), because SyteLine then limits nothing and only the profile stands between the assistant and the data. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
 

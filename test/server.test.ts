@@ -89,6 +89,7 @@ describe('tool listing', () => {
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
 
     assert.deepEqual(Object.keys(byName).sort(), [
+      'syteline_background_task_status',
       'syteline_customer_credit',
       'syteline_download_document',
       'syteline_download_file',
@@ -104,6 +105,7 @@ describe('tool listing', () => {
       'syteline_order_status',
       'syteline_shipment_tracking',
       'syteline_stock_check',
+      'syteline_submit_background_task',
       'syteline_update_collection',
       'syteline_upload_document',
       'syteline_upload_file'
