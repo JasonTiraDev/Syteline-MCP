@@ -137,26 +137,33 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       type Invoice = { invoice: string; type: string; invoiceDate?: string; dueDate?: string; order?: string; original: number; applied: number; balance: number; daysPastDue: number };
       const invoices = new Map<string, Invoice>();
       let unapplied = 0;
-      for (const r of rows) {
+      // Debits first, then credits, so a payment dated before its invoice still finds it.
+      const unappliedRows: Array<{ type: string; reference: string; appliesTo?: string; date?: string; amount: number }> = [];
+      const isDebit = (r: Row) => AR_DEBITS.has(trim(r.Type));
+      for (const r of [...rows.filter(isDebit), ...rows.filter((r) => !isDebit(r))]) {
         const type = trim(r.Type);
         const total = num(r.Amount) + num(r.Freight) + num(r.MiscCharges) + num(r.SalesTax) + num(r.SalesTax2);
-        const applyTo = trim(r.ApplyToInvNum) || trim(r.InvNum);
-        const key = applyTo;
-        if (AR_DEBITS.has(type) && (applyTo === trim(r.InvNum) || !invoices.has(key))) {
+        const key = trim(r.ApplyToInvNum) || trim(r.InvNum);
+        const own = key === trim(r.InvNum);
+        if (isDebit(r)) {
+          // An invoice, or a debit memo / finance charge added to the invoice it applies to.
           const inv = invoices.get(key) ?? { invoice: key, type: AR_TYPE[type] ?? type, original: 0, applied: 0, balance: 0, daysPastDue: 0 };
-          inv.type = AR_TYPE[type] ?? type;
-          inv.invoiceDate = day(r.InvDate);
-          inv.dueDate = day(r.DueDate);
-          inv.order = trim(r.CoNum) || undefined;
+          if (own || !inv.invoiceDate) {
+            inv.type = AR_TYPE[type] ?? type;
+            inv.invoiceDate = day(r.InvDate);
+            inv.dueDate = day(r.DueDate);
+            inv.order = trim(r.CoNum) || undefined;
+          }
           inv.original += total;
           invoices.set(key, inv);
-        } else if (AR_DEBITS.has(type)) {
-          invoices.get(key)!.original += total;
-        } else {
-          // Payments and credits carry a positive amount and reduce the invoice they apply to.
-          const inv = invoices.get(key);
-          if (inv && key !== '0') inv.applied += total;
-          else unapplied += total;
+          continue;
+        }
+        // Payments and credit memos carry a positive amount and reduce the invoice they apply to.
+        const inv = key !== '0' ? invoices.get(key) : undefined;
+        if (inv) inv.applied += total;
+        else {
+          unapplied += total;
+          unappliedRows.push({ type: AR_TYPE[type] ?? type, reference: trim(r.InvNum), appliesTo: key !== trim(r.InvNum) ? key : undefined, date: day(r.InvDate), amount: round2(total) });
         }
       }
       const open = [...invoices.values()]
@@ -215,6 +222,7 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
         // SyteLine's own figure, for comparison with the balance worked out from open transactions.
         syteLinePostedBalance: cust.DerPostedBal === undefined ? undefined : round2(num(cust.DerPostedBal)),
         aging: { ...aging, pastDue, unappliedCredits: round2(unapplied) },
+        unappliedCredits: unappliedRows.length ? unappliedRows.slice(0, 20) : undefined,
         openInvoices: open.slice(0, limit),
         truncated: truncated || open.length > limit
       });
