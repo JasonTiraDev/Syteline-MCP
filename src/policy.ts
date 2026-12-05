@@ -188,12 +188,27 @@ type PolicyEnvKey =
   | 'SYTELINE_LOCK_PROPERTIES'
   | 'SYTELINE_DELETE_IDOS';
 
+/**
+ * A profile name as written in settings: a preset, optionally with "+personal" to also allow
+ * personal and bank data, e.g. "full+personal" for an HR or payroll role. Undefined if unknown.
+ */
+export function parseProfile(name: string | undefined): { name: string; base: string; personal: boolean } | undefined {
+  const written = name?.trim() || DEFAULT_PROFILE;
+  const [base = '', ...extras] = written.split('+').map((p) => p.trim());
+  if (!PROFILES[base] || extras.some((e) => e.toLowerCase() !== 'personal')) return undefined;
+  return { name: written, base, personal: extras.length > 0 };
+}
+
+/** The accepted profile names, for messages. */
+export const PROFILE_NAMES = `${Object.keys(PROFILES).join(', ')} (add "+personal" to also allow personal and bank data, e.g. full+personal)`;
+
 export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options: { roleProfile?: boolean } = {}): AccessPolicy {
-  const profileName = env.SYTELINE_PROFILE?.trim() || DEFAULT_PROFILE;
-  const profile = PROFILES[profileName];
-  if (!profile) {
-    throw new Error(`SYTELINE_PROFILE "${profileName}" is not known. Use one of: ${Object.keys(PROFILES).join(', ')}.`);
+  const parsed = parseProfile(env.SYTELINE_PROFILE);
+  if (!parsed) {
+    throw new Error(`SYTELINE_PROFILE "${env.SYTELINE_PROFILE?.trim()}" is not known. Use one of: ${PROFILE_NAMES}.`);
   }
+  const profileName = parsed.base;
+  const profile = PROFILES[profileName]!;
   // Deny, hide and lock lists always add to the profile's, so a site-wide SYTELINE_HIDE_PROPERTIES
   // can't undo a profile's cost masking. Allow lists set alongside SYTELINE_PROFILE replace the
   // profile's; for a profile picked by a signed-in user's role they can only narrow it (both must
@@ -206,7 +221,8 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     if (fromProfile && fromEnv) return options.roleProfile ? both(fromProfile, fromEnv) : fromEnv;
     return fromProfile ?? fromEnv ?? matcher(undefined);
   };
-  const sensitive = /^(1|true|yes|on)$/i.test(env.SYTELINE_ALLOW_PERSONAL_DATA?.trim() ?? '');
+  // Personal and bank data: per profile ("full+personal", e.g. for an HR role), or for the whole server.
+  const sensitive = parsed.personal || /^(1|true|yes|on)$/i.test(env.SYTELINE_ALLOW_PERSONAL_DATA?.trim() ?? '');
   const policy: AccessPolicy = {
     allowIdos: allow('SYTELINE_ALLOW_IDOS'),
     // The security list always applies; the sensitive list unless allowed; SYTELINE_DENY_IDOS adds to them.
@@ -220,7 +236,12 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
       [ALWAYS_HIDDEN_PROPERTIES, sensitive ? '' : SENSITIVE_HIDDEN_PROPERTIES, joined('SYTELINE_HIDE_PROPERTIES')].filter(Boolean).join(','),
       false
     ),
-    lockProperties: matcher(joined('SYTELINE_LOCK_PROPERTIES'), false)
+    // Like an allow list, a SYTELINE_LOCK_PROPERTIES set with SYTELINE_PROFILE replaces the profile's
+    // (an empty value lifts the lock); for a profile picked by a signed-in user's role it can only add.
+    lockProperties: matcher(
+      options.roleProfile || env.SYTELINE_LOCK_PROPERTIES === undefined ? joined('SYTELINE_LOCK_PROPERTIES') : env.SYTELINE_LOCK_PROPERTIES,
+      false
+    )
   };
   const methods = env.SYTELINE_ALLOW_METHODS ?? profile.SYTELINE_ALLOW_METHODS;
   const events = env.SYTELINE_ALLOW_EVENTS ?? profile.SYTELINE_ALLOW_EVENTS;
@@ -241,7 +262,8 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
 }
 
 export function profileIsReadOnly(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(PROFILES[env.SYTELINE_PROFILE?.trim() || DEFAULT_PROFILE]?.readOnly);
+  const parsed = parseProfile(env.SYTELINE_PROFILE);
+  return Boolean(parsed && PROFILES[parsed.base]?.readOnly);
 }
 
 /** Why a call is refused, or undefined when the policy allows it. */

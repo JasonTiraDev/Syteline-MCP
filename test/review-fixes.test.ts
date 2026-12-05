@@ -12,6 +12,17 @@ import { loadPolicy, policyRefusal, unsafeExpression, isHidden } from '../src/po
 import { ClientPool, createHttpHandler, loadHttpOptions } from '../src/http.js';
 import { createAuditSink, redact } from '../src/audit.js';
 import { loadRows } from '../src/tools/business.js';
+import { loadOAuthOptions } from '../src/oauth.js';
+
+/** Whether the OAuth settings accept this role=profile map. */
+function loadOAuthOptionsOk(map: string): boolean {
+  try {
+    loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://login.example.com', SYTELINE_OAUTH_AUDIENCE: 'api://erp', SYTELINE_OAUTH_PROFILE_MAP: map } as NodeJS.ProcessEnv, 'https://mcp.example.com/mcp');
+    return true;
+  } catch (error) {
+    return !/profile/i.test(String(error));
+  }
+}
 
 const BASE = 'https://erp.example.com/IDORequestService/ido';
 const ENV = { SYTELINE_BASE_URL: BASE, SYTELINE_CONFIG: 'SL_TEST', SYTELINE_USERNAME: 'test-user', SYTELINE_PASSWORD: 'not-a-real-password' };
@@ -119,6 +130,29 @@ describe('sensitive data and role profiles', () => {
     const allowed = loadPolicy({ SYTELINE_PROFILE: 'full', SYTELINE_ALLOW_PERSONAL_DATA: 'true' }, 100);
     assert.equal(policyRefusal(allowed, 'syteline_load_collection', { ido: 'SLEmployees' }), undefined);
     assert.equal(isHidden(allowed, 'SLVendors', 'BankTransitNum'), false);
+  });
+
+  it('lets one profile or SSO role opt in to personal data with "+personal"', () => {
+    const hr = loadPolicy({ SYTELINE_PROFILE: 'read-only+personal' }, 100);
+    assert.equal(policyRefusal(hr, 'syteline_load_collection', { ido: 'SLEmployees' }), undefined);
+    assert.equal(isHidden(hr, 'SLEmployees', 'Ssn'), false);
+    assert.ok(policyRefusal(hr, 'syteline_load_collection', { ido: 'SLUserNames' }), 'security IDOs stay denied');
+    assert.ok(isHidden(hr, 'SLUserNames', 'UserPassword'));
+    const role = loadPolicy({ SYTELINE_PROFILE: 'customer-service+personal' }, 100, { roleProfile: true });
+    assert.equal(policyRefusal(role, 'syteline_load_collection', { ido: 'SLEmployees' }), undefined);
+    assert.ok(isHidden(role, 'SLItems', 'UnitCost'), 'the rest of the profile still applies');
+    assert.equal(loadConfig({ ...ENV, SYTELINE_PROFILE: 'read-only+personal' }).readOnly, true);
+    assert.throws(() => loadPolicy({ SYTELINE_PROFILE: 'full+everything' }, 100), /not known/);
+    assert.ok(loadOAuthOptionsOk('ERP.HR=read-only+personal'));
+    assert.equal(loadOAuthOptionsOk('ERP.HR=full+bogus'), false);
+  });
+
+  it('lets an admin replace or lift the order desk credit lock, but not for SSO roles', () => {
+    const update = (policy: ReturnType<typeof loadPolicy>) =>
+      policyRefusal(policy, 'syteline_update_collection', { ido: 'SLCustomers', changes: [{ action: 'update', itemId: 'x', properties: { CreditLimit: 1 } }] });
+    assert.equal(update(loadPolicy({ SYTELINE_PROFILE: 'customer-service', SYTELINE_LOCK_PROPERTIES: '' }, 100)), undefined, 'empty lifts the lock');
+    assert.equal(update(loadPolicy({ SYTELINE_PROFILE: 'customer-service', SYTELINE_LOCK_PROPERTIES: 'SLCustomers.TermsCode' }, 100)), undefined, 'a list replaces it');
+    assert.ok(update(loadPolicy({ SYTELINE_PROFILE: 'customer-service', SYTELINE_LOCK_PROPERTIES: '' }, 100, { roleProfile: true })), 'roles keep it');
   });
 
   it('lets the order desk edit customers but not their credit, and not delete rows', () => {

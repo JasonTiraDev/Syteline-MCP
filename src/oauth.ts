@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } from '@modelcontextprotocol/server';
-import { PROFILES } from './policy.js';
+import { parseProfile, PROFILE_NAMES } from './policy.js';
 
 /**
  * OAuth resource-server mode: callers bring an access token from the site's identity provider
@@ -69,13 +69,13 @@ export function loadOAuthOptions(env: NodeJS.ProcessEnv, mcpPath: string): OAuth
     const at = pair.lastIndexOf('=');
     const role = pair.slice(0, at).trim();
     const profile = pair.slice(at + 1).trim();
-    if (at <= 0 || !PROFILES[profile]) {
-      throw new Error(`SYTELINE_OAUTH_PROFILE_MAP entry "${pair}" must be role=profile, with a profile of ${Object.keys(PROFILES).join(', ')}.`);
+    if (at <= 0 || !parseProfile(profile)) {
+      throw new Error(`SYTELINE_OAUTH_PROFILE_MAP entry "${pair}" must be role=profile, with a profile of ${PROFILE_NAMES}.`);
     }
     return { role, profile };
   });
   const defaultProfile = env.SYTELINE_OAUTH_DEFAULT_PROFILE?.trim() || undefined;
-  if (defaultProfile && !PROFILES[defaultProfile]) throw new Error(`SYTELINE_OAUTH_DEFAULT_PROFILE "${defaultProfile}" is not a known profile.`);
+  if (defaultProfile && !parseProfile(defaultProfile)) throw new Error(`SYTELINE_OAUTH_DEFAULT_PROFILE "${defaultProfile}" is not a known profile.`);
   if (!profileMap.length && !defaultProfile) {
     throw new Error('Set SYTELINE_OAUTH_PROFILE_MAP (role=profile pairs) or SYTELINE_OAUTH_DEFAULT_PROFILE, so the server knows what each signed-in user may do.');
   }
