@@ -97,5 +97,48 @@
     "question": "With no profile, can the assistant change data? (no write tools)",
     "tool": "@tools",
     "snapshot": ["count", "hasWriteTools"]
+  },
+  {
+    "id": "customer-credit",
+    "question": "Can Gilmore Two Wheelers (customer 4) buy more on credit, and what do they owe? Treat today as 15 January 2024.",
+    "tool": "syteline_customer_credit",
+    "args": {"customer": "4", "asOf": "2024-01-15"},
+    "snapshot": ["found", "customer.name", "credit.creditHold", "credit.creditLimit", "credit.postedBalance", "syteLineOutstandingAR", "credit.openOrderBalance", "credit.overLimit", "aging.pastDue", "aging.over90"]
+  },
+  {
+    "id": "customer-credit-by-name",
+    "question": "What's the AR balance for Coordinated Bicycles?",
+    "tool": "syteline_customer_credit",
+    "args": {"customer": "Coordinated", "asOf": "2024-01-15"},
+    "snapshot": ["found", "customer.customer", "credit.postedBalance"]
+  },
+  {
+    "id": "expedite-pos",
+    "question": "Which late purchase orders should we expedite, as of 15 January 2024?",
+    "tool": "syteline_late_purchase_orders",
+    "args": {"asOf": "2024-01-15"},
+    "snapshot": ["summary.lines", "summary.lateLines", "summary.vendors", "summary.linesHoldingUpOrders", "byVendor.0.vendor", "expediteFirst.0.po"]
+  },
+  {
+    "id": "late-jobs",
+    "question": "Which jobs are behind schedule, as of 15 January 2024?",
+    "tool": "syteline_job_status",
+    "args": {"lateOnly": true, "asOf": "2024-01-15"},
+    "snapshot": ["summary.jobs", "summary.lateJobs", "summary.quantityRemaining", "mostLate.0.job"]
+  },
+  {
+    "id": "late-jobs-hidden-wip",
+    "question": "What's the WIP value of late jobs? (customer-service must not see it)",
+    "env": {"SYTELINE_PROFILE": "customer-service"},
+    "tool": "syteline_job_status",
+    "args": {"lateOnly": true, "asOf": "2024-01-15"},
+    "snapshot": ["summary.lateJobs", "summary.wipValue"]
+  },
+  {
+    "id": "shipment-tracking",
+    "question": "Has order 168 shipped, and how do I track it?",
+    "tool": "syteline_shipment_tracking",
+    "args": {"order": "168", "asOf": "2024-01-15"},
+    "snapshot": ["found", "order.order", "summary.shipments", "summary.quantityShipped", "shipments.0.shipmentId", "shipments.0.carrier"]
   }
 ]

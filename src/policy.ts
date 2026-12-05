@@ -58,7 +58,7 @@ export const ALWAYS_HIDDEN_PROPERTIES = '*Password*,*Passwd*,*Secret*,*ApiKey*,*
 export const DEFAULT_PROFILE = 'read-only';
 
 /** Cost and margin properties hidden from the customer-service profile. */
-export const CUSTOMER_SERVICE_HIDDEN = '*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended';
+export const CUSTOMER_SERVICE_HIDDEN = '*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended,Wip*,DerWip*';
 
 /**
  * Named presets, so a site can pick a role instead of writing lists. Explicit
