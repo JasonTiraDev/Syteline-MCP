@@ -118,6 +118,7 @@ interface Entry {
  */
 export class ClientPool {
   private readonly entries = new Map<string, Entry>();
+  private readonly pending = new Map<string, Promise<SytelineClient>>();
 
   constructor(
     private readonly config: SytelineConfig,
@@ -161,7 +162,13 @@ export class ClientPool {
       found.lastUsed = now;
       return found.client;
     }
-    const client = await make();
+    // Callers arriving while the first one is still signing in share its sign-in, rather than
+    // each opening a SyteLine session (and, with one session per user, ending each other's).
+    const pending = this.pending.get(key);
+    if (pending) return pending;
+    const making = make().finally(() => this.pending.delete(key));
+    this.pending.set(key, making);
+    const client = await making;
     if (this.entries.size >= this.maxEntries) {
       const oldest = [...this.entries.entries()].sort((a, b) => a[1].lastUsed - b[1].lastUsed)[0];
       if (oldest) this.entries.delete(oldest[0]);
@@ -205,7 +212,8 @@ export function createHttpHandler(
   const service = (): SytelineClient | undefined => deps.serviceClient;
   const clientAddress = (request: Request): string => {
     if (options.trustProxy) {
-      const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+      // The right-most entry is the one the trusted proxy added; entries to its left come from the caller and can be forged.
+      const forwarded = request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim();
       if (forwarded) return forwarded;
     }
     return request.headers.get(PEER_HEADER) ?? 'unknown';

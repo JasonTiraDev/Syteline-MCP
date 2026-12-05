@@ -175,10 +175,13 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_CONFIRM_WRITES` | `false` | `true` asks the user to approve each write. Needs a client that supports elicitation; others get an error instead of the write |
 | `SYTELINE_ALLOW_IDOS`, `SYTELINE_DENY_IDOS` | all; plus the security deny list below | comma lists, `*` wildcards, case-insensitive; deny wins. `SYTELINE_DENY_IDOS` adds to the security list, it can't remove from it |
 | `SYTELINE_WRITE_IDOS` | all | IDOs that writes may target |
-| `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*` |
+| `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*`. Also applies to custom load methods and post-query commands in `syteline_load_collection` |
 | `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
 | `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
-| `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
+| `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; adds to the profile's; see below |
+| `SYTELINE_LOCK_PROPERTIES` | `customer-service`: customer credit limit and hold, terms, currency | properties that can be read but not changed, as `Name` or `IDO.Name`; adds to the profile's |
+| `SYTELINE_DELETE_IDOS` | all; none in `customer-service` and `planner` | IDOs whose rows may be deleted (must also be write IDOs) |
+| `SYTELINE_ALLOW_SENSITIVE` | `false` | `true` lifts the default deny on employee, payroll, bank, EFT and card data (see below) |
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
@@ -203,7 +206,7 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
 | `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |
-| `SYTELINE_HTTP_TRUST_PROXY` | `false` | take the caller's address from `X-Forwarded-For`, for sign-in throttling behind a proxy |
+| `SYTELINE_HTTP_TRUST_PROXY` | `false` | take the caller's address from `X-Forwarded-For` (the right-most entry, the one your proxy adds), for sign-in throttling behind a proxy |
 
 ### Profiles
 
@@ -214,9 +217,13 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security fields |
 | `full` | everything but the deny list | everything | all | all | security fields |
 
-With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's. When a profile allows no methods or no events, the method or event tool is left out of the tool list rather than offered and refused.
+With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit allow lists (`SYTELINE_ALLOW_*`, `SYTELINE_WRITE_IDOS`, `SYTELINE_DELETE_IDOS`) replace the profile's; deny, hide and lock lists add to it. For a profile picked by a user's single sign-on role, allow lists can only narrow it, so a setting meant for the base configuration never widens what a role may do. The `customer-service` profile can edit customers but not their credit limit, credit hold, terms or currency, and neither role profile can delete rows. When a profile allows no methods or no events, the method or event tool is left out of the tool list rather than offered and refused.
 
 **Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*`, `*Token*`, `*AuthCert*` (e-invoicing certificates such as SLPLKSeFUsers) and `*SyncHashKey*` are hidden in every IDO.
+
+**Sensitive data.** Unless `SYTELINE_ALLOW_SENSITIVE=true`, these IDOs are also refused in every profile: employees and payroll (`*Employee*`, `SLEmp*`, `*Payroll*`, `SLPr*` payroll tables, `SLVchPrStax*`), bank accounts and statements (`*Bank*`), EFT (`EFT*`, `JPEFT*`, `SLEFT*`, `SLArEftImport*`) and credit cards (`CCITrans*`, `*CreditCard*`). Properties such as `*Ssn`, `BirthDate`, `Salary`, `*BankAcct*`, `*BankAccount*`, `*BankTransit*`, `EFTBankNum` and `*CardNum*` are hidden in every IDO, so the bank details on SLCustomers and SLVendors stay out of results. The names were checked against a CSI 10 demo database.
+
+**Methods inside reads.** `syteline_load_collection` can name a custom load method or a post-query command, both of which run an IDO method on the server. Both are held to `SYTELINE_ALLOW_METHODS`, and post-query commands are refused outright when the server is read-only. Filters and sorts with comments (`--`, `/* */`), semicolons or unbalanced quotes are refused before anything is sent.
 
 **Super users.** The server logs a warning when it signs in to SyteLine as `sa` (or `admin`), because SyteLine then limits nothing and only the profile stands between the assistant and the data. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
 

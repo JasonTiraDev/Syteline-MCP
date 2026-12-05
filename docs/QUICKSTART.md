@@ -40,16 +40,16 @@ Don't install both options at once, or Claude will see every tool twice.
     "env": {
       "SYTELINE_PROFILE": "read-only",
       "SYTELINE_CONFIRM_WRITES": "true",
-      "SYTELINE_AUDIT_LOG": "~/Library/Logs/syteline-mcp-audit.jsonl"
+      "SYTELINE_AUDIT_LOG": "/Users/YOU/Library/Logs/syteline-mcp-audit.jsonl"
     }
   }
 }
 ```
 
 3. Save, quit Claude Desktop fully (Cmd+Q), and reopen it.
-4. In a new chat, open the tools menu (the slider icon under the message box) and check that **syteline** is listed with 9 tools. Read-only hides the five write tools.
+4. In a new chat, open the tools menu (the slider icon under the message box) and check that **syteline** is listed with 13 tools. Read-only hides the five write tools.
 
-The URL, configuration and login come from `.env`. Anything in the `env` block wins over `.env`, so that's where you switch profiles. Use an absolute path for the audit log if your client doesn't expand `~`; keep it outside the repo so it never gets committed.
+The URL, configuration and login come from `.env`. Anything in the `env` block wins over `.env`, so that's where you switch profiles. The server expands `~` in the audit log path; keep it outside the repo so it never gets committed.
 
 ## Claude Code (optional)
 

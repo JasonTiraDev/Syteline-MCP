@@ -17,3 +17,18 @@ if (wrong.length) {
   process.exit(1);
 }
 console.log(`All version fields are ${expected}.`);
+
+// The desktop bundle's tool list should name every tool the server registers.
+const registered = new Set(
+  ['read', 'write', 'files', 'business', 'operations'].flatMap((f) =>
+    [...read(`src/tools/${f}.ts`).matchAll(/registerTool\(\s*'(syteline_[a-z_]+)'/g)].map((m) => m[1])
+  )
+);
+const listed = new Set(JSON.parse(read('manifest.json')).tools.map((t) => t.name));
+const missing = [...registered].filter((t) => !listed.has(t));
+const extra = [...listed].filter((t) => !registered.has(t));
+if (missing.length || extra.length) {
+  console.error(`manifest.json tools are out of date.${missing.length ? ` Missing: ${missing.join(', ')}.` : ''}${extra.length ? ` Not registered: ${extra.join(', ')}.` : ''}`);
+  process.exit(1);
+}
+console.log(`manifest.json lists all ${registered.size} tools.`);

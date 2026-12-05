@@ -11,6 +11,7 @@ const allowsAny = (m: Matcher) => m.patterns.length > 0 || m.test('Any.Name');
 
 const ACTION_CODES = { insert: 1, update: 2, delete: 4 } as const;
 
+
 const propertyValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
 const change = z
@@ -40,7 +41,7 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
     {
       title: 'Insert, update or delete IDO rows',
       description: [
-        'Write changes to a SyteLine IDO (POST /update/{ido}). Changes run through IDO business logic exactly like a form save.',
+        'Write changes to a SyteLine IDO (POST /update/{ido}). Changes run through IDO business logic, extension classes and table triggers, but not the form\'s own scripts, so defaults a form fills in (price lookup, converted quantities, warehouse) are not set for you. Prefer updating existing rows to inserting new ones.',
         'To update or delete, first load the row with syteline_load_collection and pass its _ItemId as itemId.',
         'A save changes the row\'s _ItemId (it embeds the record date), so reload the row before updating it again. Saving also stamps the record date even when no value changed.',
         'Confirm with the user before deleting rows or changing many rows at once.'
@@ -62,7 +63,18 @@ export function registerWriteTools(server: McpServer, client: SytelineClient): v
         .map((action) => [action, changes.filter((c) => c.action === action).length] as const)
         .filter(([, n]) => n > 0)
         .map(([action, n]) => `${action} ${n} row${n === 1 ? '' : 's'}`);
-      const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Allow SyteLine to ${counts.join(', ')} in ${ido}?`);
+      // Show what will change, not just how many rows, so the approval means something.
+      const detail = changes
+        .slice(0, 10)
+        .map((c, i) => {
+          const values = Object.entries(c.properties ?? {})
+            .map(([k, v]) => `${k} = ${v === null ? 'blank' : JSON.stringify(v)}`)
+            .join(', ');
+          return `${i + 1}. ${c.action}${values ? `: ${values}` : ''}`;
+        })
+        .join('\n');
+      const more = changes.length > 10 ? `\n...and ${changes.length - 10} more` : '';
+      const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Allow SyteLine to ${counts.join(', ')} in ${ido}?\n${detail}${more}`);
       if (pending) return pending;
       const refreshAfterSave = refresh ?? true;
       const body = {

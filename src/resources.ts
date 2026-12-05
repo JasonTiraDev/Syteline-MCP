@@ -12,8 +12,10 @@ export async function completeIdoName(client: SytelineClient, typed: string): Pr
   const names = fromServer.length > 0 ? fromServer : COMMON_IDOS.filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()));
   // Shortest names first, so typing "SLCo" offers SLCos before SLCoItems_FT; the _IDS copies are
   // internal duplicates. The SDK sends the first 100 and reports whether more matched.
+  const policy = client.config.policy;
   return names
     .filter((name) => !/_IDS$/i.test(name))
+    .filter((name) => !policy || !policyRefusal(policy, 'syteline_get_ido_info', { ido: name }))
     .sort((a, b) => a.length - b.length || a.localeCompare(b));
 }
 

@@ -48,6 +48,8 @@ function boolFromEnv(env: NodeJS.ProcessEnv, name: string): boolean {
 }
 
 export interface LoadConfigOptions {
+  /** The profile comes from a signed-in user's role: settings may narrow it but never widen it. */
+  roleProfile?: boolean;
   /** False when callers bring their own SyteLine identity (HTTP user or passthrough mode). */
   requireCredentials?: boolean;
 }
@@ -90,7 +92,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     confirmWrites: boolFromEnv(env, 'SYTELINE_CONFIRM_WRITES'),
     requestTimeoutMs: intFromEnv(env, 'SYTELINE_TIMEOUT_SECONDS', 60) * 1000,
     maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024,
-    policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100)),
+    policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100), { roleProfile: options.roleProfile }),
     auditLog: env.SYTELINE_AUDIT_LOG?.trim() || undefined
   };
 }

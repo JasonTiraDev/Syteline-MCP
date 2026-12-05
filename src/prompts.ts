@@ -26,10 +26,9 @@ export function registerPrompts(server: McpServer, client: SytelineClient): void
       text(
         [
           `Review the open orders for SyteLine customer ${customer}. Only read data; do not change anything.`,
-          `1. Load the customer from SLCustomers with filter CustNum = '${customer}' AND CustSeq = 0 (other sequences are ship-to addresses): Name, Contact_1, Phone_1.`,
-          `2. Load its open orders from SLCos with filter CustNum = '${customer}' AND Stat = 'O', ordered by OrderDate DESC: CoNum, OrderDate, Stat, CustPo.`,
-          `3. Load the open lines of those orders from SLCoitems (filter on CoNum, Stat = 'O'): CoNum, CoLine, Item, QtyOrdered, QtyShipped, DueDate, Stat.`,
-          'If a property name is not accepted, check it with syteline_get_ido_info. Page with the bookmark rather than raising recordCap.',
+          `1. Call syteline_customer_credit with customer "${customer}" for the customer, its credit position and what it owes.`,
+          `2. Call syteline_late_orders with customer "${customer}" for what is past due, and again with daysAhead 14 for what falls due in the next two weeks.`,
+          `3. For the open orders themselves, load SLCos with filter (CustNum = '${customer.trim().padStart(7)}' OR CustNum LIKE '% ${customer.trim()}') AND Stat = 'O', ordered by OrderDate DESC: CoNum, OrderDate, CustPo. CustNum is right-justified, hence the padding. Use syteline_order_status on any order worth a closer look.`,
           'Then give a short summary: orders and lines, what is due in the next two weeks, what is past due, and anything that looks stuck.'
         ].join('\n')
       )
@@ -50,10 +49,8 @@ export function registerPrompts(server: McpServer, client: SytelineClient): void
       text(
         [
           `Give me a snapshot of SyteLine item ${item}. Only read data; do not change anything.`,
-          `1. SLItems with filter Item = '${item}': Description, UM, ProductCode, MatlType, PMTCode, CostType, CostMethod, UnitCost.`,
-          `2. SLItemwhses with the same filter: Whse, QtyOnHand, QtyAllocCo.`,
-          `3. Open demand: SLCoitems with Item = '${item}' AND Stat = 'O' (CoNum, CoLine, QtyOrdered, QtyShipped, DueDate). Open supply: SLPoitems with Item = '${item}' AND Stat = 'O' (PoNum, PoLine, QtyOrdered, QtyReceived, DueDate).`,
-          'If a property name is not accepted, check it with syteline_get_ido_info.',
+          `1. Call syteline_stock_check with item "${item}": stock by warehouse, open demand and supply, and when it goes short.`,
+          `2. Load SLItems with filter Item = '${item}' for its setup: Description, UM, ProductCode, MatlType, PMTCode, CostType. Ask only for these; cost fields may be hidden by the server's policy.`,
           'Finish with whether stock covers the open demand, and when the next supply is due.'
         ].join('\n')
       )

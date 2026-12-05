@@ -18,7 +18,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # Only whether the secret is set; the token itself is given to the publish step alone, so
+      # the build and bundling tools never see it.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,10 +37,10 @@ jobs:
       - name: Build the Claude Desktop bundle
         run: sh scripts/pack-bundle.sh
       - name: Publish to npm
-        if: ${{ env.NPM_TOKEN != '' }}
+        if: ${{ env.HAS_NPM_TOKEN == 'true' }}
         run: npm publish --provenance --access public
         env:
-          NODE_AUTH_TOKEN: ${{ env.NPM_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create the GitHub release with the bundle
         run: gh release create "$GITHUB_REF_NAME" syteline-mcp-server.mcpb --title "$GITHUB_REF_NAME" --generate-notes
         env:

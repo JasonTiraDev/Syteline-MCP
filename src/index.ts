@@ -44,7 +44,7 @@ if (httpOptions) {
   const configForProfile = (profile: string) => {
     let found = profileConfigs.get(profile);
     if (!found) {
-      found = loadConfig({ ...process.env, SYTELINE_PROFILE: profile }, { requireCredentials: false });
+      found = loadConfig({ ...process.env, SYTELINE_PROFILE: profile }, { requireCredentials: false, roleProfile: true });
       profileConfigs.set(profile, found);
     }
     return found;

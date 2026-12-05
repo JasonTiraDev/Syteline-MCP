@@ -1,4 +1,6 @@
 import { appendFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { log } from './log.js';
 
 /**
@@ -32,7 +34,13 @@ export function redact(value: unknown, key = ''): unknown {
   }
   if (Array.isArray(value)) return value.slice(0, 100).map((v) => redact(v, key));
   if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, k)]));
+    const entries = Object.entries(value);
+    // A {name, value} pair (event parameters) is secret when its name says so.
+    const pairName = (value as { name?: unknown; Name?: unknown }).name ?? (value as { Name?: unknown }).Name;
+    if (typeof pairName === 'string' && SECRET_KEY.test(pairName)) {
+      return Object.fromEntries(entries.map(([k, v]) => [k, /^value$/i.test(k) ? '[redacted]' : redact(v, k)]));
+    }
+    return Object.fromEntries(entries.map(([k, v]) => [k, redact(v, k)]));
   }
   return value;
 }
@@ -42,6 +50,8 @@ export function createAuditSink(target: string | undefined): AuditSink | undefin
   if (target === 'stderr') {
     return { write: (record) => console.error(`[syteline-mcp:audit] ${JSON.stringify(record)}`) };
   }
+  // "~/..." is not expanded by Node; without this the log would silently never be written.
+  if (target === '~' || target.startsWith('~/')) target = join(homedir(), target.slice(1));
   // Appends are queued so lines never interleave, and a failing disk never fails a tool call.
   let queue = Promise.resolve();
   return {

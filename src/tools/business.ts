@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { SytelineError, type SytelineClient } from '../syteline/client.js';
 import { isHidden, policyRefusal, type AccessPolicy } from '../policy.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 
 const PRICE_FIELDS = new Set(['unitPrice', 'value', 'openValue', 'lateValue']);
 /** When the profile hides SLCoitems.Price, drop the money figures rather than report them as 0. */
@@ -30,6 +31,15 @@ export type Row = Record<string, unknown>;
 /** SQL string literal for a Mongoose filter. */
 export const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
 
+/** Escapes LIKE wildcards ([, %, _) in a value, so "Acme [West]" or "10%" match literally. */
+export const likeText = (value: string) => value.replace(/[[%_]/g, (c) => `[${c}]`);
+
+/**
+ * A date for a Mongoose filter. SQL Server reads 'YYYYMMDD' the same way under every language
+ * and DATEFORMAT setting; 'YYYY-MM-DD' is read as year-day-month on a datetime column for some.
+ */
+export const sqlDate = (iso: string) => quote(iso.replace(/-/g, ''));
+
 /** SyteLine stores keys such as CustNum (7) and CoNum, Job, PoNum (10) right-justified with spaces. */
 export const rightJustify = (value: string, length: number) => value.trim().padStart(length);
 
@@ -49,11 +59,42 @@ export const daysBetween = (from: string, to: string) => Math.round((Date.parse(
 // The server's local date: after 6 PM in the Americas the UTC date is already tomorrow.
 export const today = () => new Date().toLocaleDateString('en-CA');
 
-export const asOfDate = z
+/** A real calendar date as YYYY-MM-DD (2026-02-30 is refused rather than rolled over). */
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
-  .optional()
-  .describe('Judge lateness as of this date (YYYY-MM-DD). Default today.');
+  .refine((v) => !Number.isNaN(Date.parse(v)) && new Date(Date.parse(v)).toISOString().slice(0, 10) === v, 'Not a real date');
+
+export const asOfDate = isoDate.optional().describe('Judge lateness as of this date (YYYY-MM-DD). Default today.');
+
+/**
+ * Turns what the user typed for a customer or vendor into its number: the number itself, or a
+ * unique match on part of the name. Otherwise returns a result to hand back (no match, or a list
+ * of candidates to ask the user about), so an unknown name never reads as "nothing found".
+ */
+export async function resolveParty(
+  client: SytelineClient,
+  kind: 'customer' | 'vendor',
+  value: string
+): Promise<{ number: string; name?: string } | { answer: CallToolResult }> {
+  const v = value.trim();
+  const [ido, key, extra] = kind === 'customer' ? ['SLCustomers', 'CustNum', ' AND CustSeq = 0'] : ['SLVendors', 'VendNum', ''];
+  if (v.length <= 7) {
+    const { rows } = await loadRows(client, ido, [key, 'Name'], `${key} = ${quote(rightJustify(v, 7))}${extra}`, { max: 1 });
+    if (rows[0]) return { number: String(rows[0][key]).trim(), name: rows[0].Name as string | undefined };
+  }
+  if (/^\d+$/.test(v)) return { answer: ok({ found: false, message: `No ${kind} number ${v}. Check the number with the user.` }) };
+  const { rows } = await loadRows(client, ido, [key, 'Name'], `Name LIKE ${quote(`%${likeText(v)}%`)}${extra}`, { orderBy: 'Name', max: 11 });
+  if (rows.length === 1) return { number: String(rows[0]![key]).trim(), name: rows[0]!.Name as string | undefined };
+  if (rows.length === 0) return { answer: ok({ found: false, message: `No ${kind} has the number or a name containing "${v}". Ask the user for the ${kind} number.` }) };
+  return {
+    answer: ok({
+      found: false,
+      message: `More than one ${kind} matches "${v}"; ask the user which one and call again with its number.`,
+      candidates: rows.slice(0, 10).map((r) => ({ [kind]: String(r[key]).trim(), name: r.Name }))
+    })
+  };
+}
 
 /**
  * Loads rows, following bookmarks up to `max` rows. Each IDO is checked against the
@@ -81,13 +122,18 @@ export async function loadRows(
           orderBy: options.orderBy,
           recordCap: Math.min(max - rows.length, client.config.maxRecordCap),
           loadType: bookmark ? 'NEXT' : undefined,
-          bookmark
+          bookmark,
+          // These rows are never written back, so SyteLine needn't build an _ItemId for each.
+          readOnly: true
         }
       }
     );
-    rows.push(...normalizeItems(result.Items));
+    const page = normalizeItems(result.Items);
+    rows.push(...page);
     if (!result.MoreRowsExist || !result.Bookmark) return { rows, truncated: false };
     if (rows.length >= max) return { rows, truncated: true };
+    // An empty page or a repeated bookmark would loop forever; stop and say the list is incomplete.
+    if (page.length === 0 || result.Bookmark === bookmark) return { rows, truncated: true };
     bookmark = result.Bookmark;
   }
 }
@@ -108,8 +154,8 @@ export const inList = (values: string[]) => values.map(quote).join(',');
 export async function customerNames(client: SytelineClient, custNums: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const unique = [...new Set(custNums.map((c) => c.trim()).filter(Boolean))];
-  for (let i = 0; i < unique.length; i += 100) {
-    const batch = unique.slice(i, i + 100).map((c) => rightJustify(c, 7));
+  for (let i = 0; i < unique.length; i += 60) {
+    const batch = unique.slice(i, i + 60).map((c) => rightJustify(c, 7));
     const { rows } = await loadRows(client, 'SLCustomers', ['CustNum', 'Name'], `CustNum IN (${inList(batch)}) AND CustSeq = 0`, {
       max: batch.length
     });
@@ -155,7 +201,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       let { rows: headers } = await loadRows(client, 'SLCos', headerProps, filter, { max: 10 });
       if (headers.length === 0 && order) {
         // A partial number, e.g. "3971" for DC00003971.
-        ({ rows: headers } = await loadRows(client, 'SLCos', headerProps, `CoNum LIKE ${quote(`%${order.trim()}`)}`, { max: 10 }));
+        ({ rows: headers } = await loadRows(client, 'SLCos', headerProps, `CoNum LIKE ${quote(`%${likeText(order.trim())}`)}`, { max: 10 }));
         headers = byTrailingNumber(headers, order);
       }
       if (headers.length === 0) {
@@ -293,7 +339,8 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
           client,
           'SLJobs',
           ['Job', 'Suffix', 'QtyReleased', 'QtyComplete', 'QtyScrapped', 'Stat', 'Whse', 'JobschEndDate', 'StartDate', 'JobDate'],
-          `${itemFilter}${whseFilter} AND Stat IN ('F','R')`,
+          // Type J only: standard (S, current BOM/routing) and estimate jobs are also Firm, but make nothing.
+          `${itemFilter}${whseFilter} AND Type = 'J' AND Stat IN ('F','R')`,
           { max: 2000 }
         )
       ]);
@@ -443,7 +490,7 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
         'Narrow it to a customer, an item or a warehouse, or look ahead to lines falling due in the next N days.'
       ].join('\n'),
       inputSchema: z.object({
-        customer: z.string().min(1).max(7).optional().describe('Customer number (CustNum), e.g. "4".'),
+        customer: z.string().min(1).max(60).optional().describe('Customer number (CustNum), e.g. "4", or part of the customer name.'),
         item: z.string().min(1).max(30).optional(),
         warehouse: z.string().min(1).max(4).optional(),
         daysAhead: z.number().int().min(0).max(365).optional().describe('Also include lines due within this many days after asOf. Default 0 (only late lines).'),
@@ -453,13 +500,19 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       annotations: READ_ONLY
     },
     guarded(client, 'syteline_late_orders', async ({ customer, item, warehouse, daysAhead = 0, asOf = today(), limit = 100 }) => {
+      let custNum: string | undefined;
+      if (customer) {
+        const party = await resolveParty(client, 'customer', customer);
+        if ('answer' in party) return party.answer;
+        custNum = party.number;
+      }
       const cutoff = new Date(Date.parse(asOf) + daysAhead * 86_400_000).toISOString().slice(0, 10);
       // DueDate is always set; PromiseDate, when present, wins below.
       const filter = [
         "Stat = 'O'",
         'QtyShipped < QtyOrdered',
-        `(DueDate < ${quote(cutoff)} OR PromiseDate < ${quote(cutoff)})`,
-        customer ? `CoCustNum = ${quote(rightJustify(customer, 7))}` : '',
+        `(DueDate < ${sqlDate(cutoff)} OR PromiseDate < ${sqlDate(cutoff)})`,
+        custNum ? `CoCustNum = ${quote(rightJustify(custNum, 7))}` : '',
         item ? `Item = ${quote(item)}` : '',
         warehouse ? `Whse = ${quote(warehouse)}` : ''
       ]
