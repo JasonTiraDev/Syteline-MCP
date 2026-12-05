@@ -17,10 +17,11 @@ import { loadOAuthOptions } from '../src/oauth.js';
 /** Whether the OAuth settings accept this role=profile map. */
 function loadOAuthOptionsOk(map: string): boolean {
   try {
-    loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://login.example.com', SYTELINE_OAUTH_AUDIENCE: 'api://erp', SYTELINE_OAUTH_PROFILE_MAP: map } as NodeJS.ProcessEnv, 'https://mcp.example.com/mcp');
+    loadOAuthOptions({ SYTELINE_OAUTH_ISSUER: 'https://login.example.com', SYTELINE_OAUTH_AUDIENCE: 'api://erp', SYTELINE_HTTP_PUBLIC_URL: 'https://mcp.example.com', SYTELINE_OAUTH_PROFILE_MAP: map } as NodeJS.ProcessEnv, '/mcp');
     return true;
   } catch (error) {
-    return !/profile/i.test(String(error));
+    if (/PROFILE_MAP/.test(String(error))) return false;
+    throw error;
   }
 }
 
