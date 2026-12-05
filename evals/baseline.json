@@ -1,0 +1,80 @@
+{
+  "order-status": {
+    "found": true,
+    "order.order": "DC00003971",
+    "order.customer": "4",
+    "summary.lines": 4,
+    "summary.openLines": 0,
+    "summary.lateLines": 0,
+    "summary.openValue": 0,
+    "summary.nextDue": null
+  },
+  "order-by-digits": {
+    "found": true,
+    "order.order": "DC00003971",
+    "summary.lines": 4
+  },
+  "order-by-customer-po": {
+    "found": true,
+    "order.order": "DC00003969",
+    "order.customerName": "Gilmore Two Wheelers",
+    "summary.lines": 3
+  },
+  "stock-promise": {
+    "found": true,
+    "item.description": "Bicycle, Model-50, 26\"",
+    "totals.onHand": 109,
+    "totals.available": -518,
+    "totals.openOrderDemand": 4100,
+    "totals.openSupply": 730,
+    "outlook.firstShortDate": "2024-01-15",
+    "promise": {
+      "quantity": 61,
+      "availableNow": false,
+      "note": "61 cannot be promised from scheduled supply without shorting existing orders; more supply is needed."
+    }
+  },
+  "late-orders": {
+    "summary.lines": 314,
+    "summary.lateLines": 314,
+    "summary.lateValue": 5447639.83,
+    "summary.customers": 13,
+    "summary.mostDaysLate": 2181,
+    "byCustomer.0.customer": "15",
+    "byCustomer.0.lines": 2
+  },
+  "late-orders-lookahead": {
+    "summary.lines": 314,
+    "summary.lateLines": 314,
+    "dueBy": "2024-01-29"
+  },
+  "customer-lookup": {
+    "count": 1,
+    "items.0.CustNum": "      4",
+    "items.0.Name": "Gilmore Two Wheelers"
+  },
+  "late-purchase-orders": {
+    "count": 1000,
+    "moreRowsExist": true
+  },
+  "credit-hold": {
+    "count": 0
+  },
+  "describe-ido": {
+    "keys": [
+      "Item"
+    ],
+    "primaryBaseTable": null
+  },
+  "hidden-cost": {
+    "count": 1,
+    "hiddenProperties": [
+      "UnitCost",
+      "AsmMatl"
+    ]
+  },
+  "read-only-default": {
+    "count": 9,
+    "hasWriteTools": false
+  }
+}

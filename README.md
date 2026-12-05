@@ -196,7 +196,7 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_OAUTH_SCOPES` | | scopes every token must carry |
 | `SYTELINE_OAUTH_USER_CLAIM`, `SYTELINE_OAUTH_ROLES_CLAIM` | `preferred_username,upn,email,unique_name,sub`; `roles,groups` | claims to read |
 | `SYTELINE_HTTP_API_KEY` | | required for `service` |
-| `SYTELINE_SERVICE_SESSIONS` | `1` | SyteLine sessions the shared service login may open (`service` and oauth `service` modes, max 20). Mongoose answers one request per session at a time, so more sessions let more people work at once. Extra sessions open only when needed; each may use a license seat |
+| `SYTELINE_SERVICE_SESSIONS` | `1` | SyteLine sessions the shared service login may open (`service` and oauth `service` modes, max 20). Mongoose answers one request per session at a time, so more sessions let more people work at once. Extra sessions open only when needed; each may use a license seat. Only for a SyteLine user allowed several concurrent sessions: many sites end a user's earlier session when the same user signs in again (the JTDEMO_DALS sandbox does), and the server then falls back to one session and logs a warning |
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
 | `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |

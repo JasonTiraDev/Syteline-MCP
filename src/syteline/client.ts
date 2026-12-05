@@ -84,12 +84,15 @@ export class SytelineClient {
   readonly identity: string;
   /** Where tool calls are recorded, when an audit log is configured. */
   readonly audit: AuditSink | undefined;
+  /** Told when SyteLine ends this client's session, so a ServiceSessions pool can react. */
+  private readonly onSessionEnded: (() => void) | undefined;
 
   constructor(
     readonly config: SytelineConfig,
     private readonly fetchImpl: typeof fetch = globalThis.fetch,
-    options: { identity?: string; audit?: AuditSink; session?: Session } = {}
+    options: { identity?: string; audit?: AuditSink; session?: Session; onSessionEnded?: () => void } = {}
   ) {
+    this.onSessionEnded = options.onSessionEnded;
     this.identity = options.identity ?? config.username ?? 'token';
     this.audit = options.audit;
     this.session = options.session ?? {
@@ -149,6 +152,7 @@ export class SytelineClient {
       // still looks valid; Mongoose then answers 200 with this message. Sign in again once.
       if (SESSION_ENDED.test(message) && !options.anonymous && !retried && !this.config.token) {
         log('SyteLine ended the session, signing in again');
+        this.onSessionEnded?.();
         this.invalidateToken();
         return this.json<T>(path, options, true);
       }
@@ -436,13 +440,27 @@ export function formatBytes(bytes: number): string {
  */
 export class ServiceSessions {
   readonly clients: SytelineClient[];
+  /**
+   * True once SyteLine has ended one of the pool's sessions. Many SyteLine sites end a user's
+   * earlier session when the same user signs in again (seen live on a demo system), so sessions on
+   * one login would keep knocking each other out. The pool then uses only its first session.
+   */
+  collapsed = false;
 
   constructor(config: SytelineConfig, size: number, fetchImpl: typeof fetch = globalThis.fetch, audit?: AuditSink) {
-    this.clients = Array.from({ length: Math.max(1, size) }, () => new SytelineClient(config, fetchImpl, { audit }));
+    const onSessionEnded = () => {
+      if (this.clients.length < 2 || this.collapsed) return;
+      this.collapsed = true;
+      log(
+        `SyteLine ended one of the ${this.clients.length} service sessions for ${config.username ?? 'the service user'}, which usually means it allows one session per user. Using one session from now on; set SYTELINE_SERVICE_SESSIONS=1, or give the server a SyteLine user allowed several sessions.`
+      );
+    };
+    this.clients = Array.from({ length: Math.max(1, size) }, () => new SytelineClient(config, fetchImpl, { audit, onSessionEnded }));
   }
 
-  /** The session with the fewest requests waiting; the first one when all are equal. */
+  /** The session with the fewest requests waiting; the first one when all are equal or the pool has collapsed. */
   pick(): SytelineClient {
+    if (this.collapsed) return this.clients[0];
     return this.clients.reduce((best, c) => (c.load < best.load ? c : best), this.clients[0]);
   }
 }
