@@ -23,9 +23,9 @@ import { guarded, normalizeItems, ok } from './common.js';
  * doesn't have to know which IDOs, keys and quirks are involved. They only read.
  */
 
-const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
+export const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
 
-type Row = Record<string, unknown>;
+export type Row = Record<string, unknown>;
 
 /** SQL string literal for a Mongoose filter. */
 export const quote = (value: string) => `'${value.replace(/'/g, "''")}'`;
@@ -44,12 +44,12 @@ export const day = (value: unknown): string | undefined => {
   return m ? `${m[1]}-${m[2]}-${m[3]}` : undefined;
 };
 
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+export const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 // The server's local date: after 6 PM in the Americas the UTC date is already tomorrow.
-const today = () => new Date().toLocaleDateString('en-CA');
+export const today = () => new Date().toLocaleDateString('en-CA');
 
-const asOfDate = z
+export const asOfDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
   .optional()
@@ -59,7 +59,7 @@ const asOfDate = z
  * Loads rows, following bookmarks up to `max` rows. Each IDO is checked against the
  * access policy first, so a business tool never reads what syteline_load_collection couldn't.
  */
-async function loadRows(
+export async function loadRows(
   client: SytelineClient,
   ido: string,
   properties: string[],
@@ -92,10 +92,10 @@ async function loadRows(
   }
 }
 
-const inList = (values: string[]) => values.map(quote).join(',');
+export const inList = (values: string[]) => values.map(quote).join(',');
 
 /** Customer names (bill-to, sequence 0), by trimmed CustNum. */
-async function customerNames(client: SytelineClient, custNums: string[]): Promise<Map<string, string>> {
+export async function customerNames(client: SytelineClient, custNums: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const unique = [...new Set(custNums.map((c) => c.trim()).filter(Boolean))];
   for (let i = 0; i < unique.length; i += 100) {

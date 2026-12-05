@@ -14,6 +14,10 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 | `syteline_order_status` | An order's header, customer, credit hold, every line with shipped, remaining, late and stock at its warehouse. Find it by order number (or its last digits) or customer PO | read |
 | `syteline_stock_check` | An item's stock by warehouse, open order demand, PO and job supply, a dated availability projection, and the earliest date a quantity can be promised | read |
 | `syteline_late_orders` | Past-due open order lines, most overdue first, with totals by customer and item; narrow by customer, item, warehouse, or look ahead N days | read |
+| `syteline_customer_credit` | A customer's credit limit and hold, posted AR balance with aging buckets, open order balance, exposure against the limit, and open invoices oldest first. Find the customer by number or name | read |
+| `syteline_late_purchase_orders` | Past-due open PO lines to expedite, with vendor, buyer, and what each is holding up (open customer-order demand vs stock, or the job or order it was bought for); narrow by vendor, item, warehouse, buyer, or look ahead N days | read |
+| `syteline_job_status` | A job's status, quantities, schedule and lateness, operations with the current one, materials with shortages, and WIP by cost bucket; or a list of open (or late) jobs with totals | read |
+| `syteline_shipment_tracking` | Shipments for an order, customer PO, shipment ID, or a customer over a date range: what shipped per line, carrier, tracking number and link, PRO number, packages and weight | read |
 | `syteline_load_collection` | Query rows from any IDO with filter, sort, paging | read |
 | `syteline_get_ido_info` | Describe an IDO's properties, keys and sub-collections | read |
 | `syteline_list_configurations` | List Mongoose configuration names | read |
@@ -218,7 +222,7 @@ With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allo
 
 ### Hidden properties
 
-`SYTELINE_HIDE_PROPERTIES` keeps fields such as cost, margin or price away from the assistant entirely, for example `*Cost*,*Margin*,SLCoitems.Price`. SyteLine keeps cost in fields that don't say "cost" (`AsmMatl`, `CompLbr`, `FrzSubFovhd` on items; `CgsTotal*` and `Der*Extended` on order lines), so the `customer-service` profile hides `*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended`. Check the IDOs your site uses with `syteline_get_ido_info` and add any others. It applies under every tool, resource and completion:
+`SYTELINE_HIDE_PROPERTIES` keeps fields such as cost, margin or price away from the assistant entirely, for example `*Cost*,*Margin*,SLCoitems.Price`. SyteLine keeps cost in fields that don't say "cost" (`AsmMatl`, `CompLbr`, `FrzSubFovhd` on items; `CgsTotal*` and `Der*Extended` on order lines; `Wip*` on jobs), so the `customer-service` profile hides `*Cost*,*Margin*,*Matl,*Lbr,*Fovhd,*Vovhd,*Outside,*FovhdCos,*VovhdCos,Cgs*,Der*Extended,Wip*,DerWip*`. Check the IDOs your site uses with `syteline_get_ido_info` and add any others. It applies under every tool, resource and completion:
 
 - a hidden property is dropped from the properties asked for (and `syteline_load_collection` says which, so the model doesn't mistake a missing value for a blank one), and stripped from rows, write results and IDO descriptions if SyteLine returns it anyway (including `*` queries and custom load methods);
 - a filter or sort that names one is refused, so its value can't be worked out by narrowing a query;
