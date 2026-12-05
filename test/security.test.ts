@@ -147,33 +147,6 @@ describe('failed sign-ins', () => {
   });
 });
 
-describe('service sessions', () => {
-  it('spreads concurrent requests over several sessions on one login, opening them only when needed', async () => {
-    const { ServiceSessions } = await import('../src/syteline/client.js');
-    let signIns = 0;
-    let active = 0;
-    let peak = 0;
-    const fetchImpl: typeof fetch = async (input) => {
-      if (String(input).includes('/token/')) {
-        signIns++;
-        return Response.json({ Token: `tok-${signIns}` });
-      }
-      active++;
-      peak = Math.max(peak, active);
-      await new Promise((r) => setTimeout(r, 30));
-      active--;
-      return Response.json({ Items: [], MoreRowsExist: false });
-    };
-    const config = loadConfig({ ...CREDS, SYTELINE_SERVICE_SESSIONS: '3' });
-    const sessions = new ServiceSessions(config, config.serviceSessions, fetchImpl);
-    await sessions.pick().json('load/SLItems');
-    assert.equal(signIns, 1, 'one request, one session');
-    await Promise.all(Array.from({ length: 6 }, () => sessions.pick().json('load/SLItems')));
-    assert.equal(signIns, 3);
-    assert.equal(peak, 3, 'never more than one request per session at once, but three sessions in parallel');
-  });
-});
-
 describe('method and event tools', () => {
   it('are left out when the profile allows no methods or events', async () => {
     const cs = await toolNames({ SYTELINE_PROFILE: 'customer-service' });
@@ -185,30 +158,5 @@ describe('method and event tools', () => {
     assert.equal(planner.includes('syteline_fire_event'), false);
     const custom = await toolNames({ SYTELINE_PROFILE: 'customer-service', SYTELINE_ALLOW_METHODS: 'SLCos.Credit*' });
     assert.equal(custom.includes('syteline_invoke_method'), true);
-  });
-});
-
-describe('service sessions on a SyteLine that allows one session per user', () => {
-  it('falls back to one session once SyteLine ends one', async () => {
-    const { ServiceSessions } = await import('../src/syteline/client.js');
-    let signIns = 0;
-    let current = '';
-    const fetchImpl: typeof fetch = async (input, init = {}) => {
-      if (String(input).includes('/token/')) {
-        signIns++;
-        current = `tok-${signIns}`; // a new sign-in ends the previous session
-        return Response.json({ Token: current });
-      }
-      const auth = (init.headers as Record<string, string>).Authorization;
-      await new Promise((r) => setTimeout(r, 10));
-      if (auth !== current) return Response.json({ Success: false, Message: '[E=SessionDeleted] Your session has been deleted.' });
-      return Response.json({ Items: [], MoreRowsExist: false });
-    };
-    const config = loadConfig({ ...CREDS, SYTELINE_SERVICE_SESSIONS: '3' });
-    const sessions = new ServiceSessions(config, config.serviceSessions, fetchImpl);
-    await Promise.allSettled(Array.from({ length: 4 }, () => sessions.pick().json('load/SLItems')));
-    assert.equal(sessions.collapsed, true);
-    const results = await Promise.allSettled(Array.from({ length: 4 }, () => sessions.pick().json('load/SLItems')));
-    assert.ok(results.every((r) => r.status === 'fulfilled'), 'after the fallback every call works');
   });
 });

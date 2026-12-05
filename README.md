@@ -157,7 +157,7 @@ For CloudSuite, two set-ups make sense. **Behind Infor API Gateway**: let the ga
 
 A note on `passthrough`: it hands whatever bearer token arrives to SyteLine. That is what the MCP specification calls token passthrough, and it is not MCP authorization. Use it only where a trusted gateway in front has already authenticated the user, and prefer `oauth`.
 
-Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The IDO Request Service has no sign-out call, so a dropped session stays open in SyteLine until Mongoose's own idle timeout ends it; count on one SyteLine session (and license seat) per active user plus that timeout. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
+SyteLine allows one session per user, and a session answers one request at a time, so the shared login of `service` mode (and oauth with `SYTELINE_OAUTH_SYTELINE=service`) serves everyone in turn. For a team, prefer `user` sign-in, where each person has their own session. Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_TOKEN_TTL_MINUTES` idle. The IDO Request Service has no sign-out call, so a dropped session stays open in SyteLine until Mongoose's own idle timeout ends it; count on one SyteLine session (and license seat) per active user plus that timeout. The server checks the `Host` and `Origin` headers against localhost plus `SYTELINE_HTTP_ALLOWED_HOSTS` / `SYTELINE_HTTP_ALLOWED_ORIGINS`, which stops DNS-rebinding attacks from web pages.
 
 ## Configuration
 
@@ -196,7 +196,6 @@ Each user's SyteLine session is cached and reused, and dropped after `SYTELINE_T
 | `SYTELINE_OAUTH_SCOPES` | | scopes every token must carry |
 | `SYTELINE_OAUTH_USER_CLAIM`, `SYTELINE_OAUTH_ROLES_CLAIM` | `preferred_username,upn,email,unique_name,sub`; `roles,groups` | claims to read |
 | `SYTELINE_HTTP_API_KEY` | | required for `service` |
-| `SYTELINE_SERVICE_SESSIONS` | `1` | SyteLine sessions the shared service login may open (`service` and oauth `service` modes, max 20). Mongoose answers one request per session at a time, so more sessions let more people work at once. Extra sessions open only when needed; each may use a license seat. Only for a SyteLine user allowed several concurrent sessions: many sites end a user's earlier session when the same user signs in again (the JTDEMO_DALS sandbox does), and the server then falls back to one session and logs a warning |
 | `SYTELINE_HTTP_ALLOWED_HOSTS`, `SYTELINE_HTTP_ALLOWED_ORIGINS` | localhost | add your public host name |
 | `SYTELINE_HTTP_TLS_CERT`, `SYTELINE_HTTP_TLS_KEY` | | PEM file paths |
 | `SYTELINE_HTTP_ALLOW_INSECURE` | `false` | allow plain HTTP off localhost, behind a TLS proxy |

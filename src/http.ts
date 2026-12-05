@@ -15,7 +15,7 @@ import {
 } from '@modelcontextprotocol/server';
 import type { SytelineConfig } from './config.js';
 import { createServer } from './server.js';
-import { ServiceSessions, SytelineClient, SytelineError } from './syteline/client.js';
+import { SytelineClient, SytelineError } from './syteline/client.js';
 import type { AuditSink } from './audit.js';
 import { createJwtVerifier, createTokenExchanger, loadOAuthOptions, profileFor, protectedResourceMetadata, type OAuthOptions } from './oauth.js';
 import { log } from './log.js';
@@ -190,8 +190,7 @@ export function createHttpHandler(
   options: HttpOptions,
   deps: {
     pool: ClientPool;
-    /** The shared service login: one client, or several sessions to spread requests over. */
-    serviceClient?: SytelineClient | ServiceSessions;
+    serviceClient?: SytelineClient;
     /** The configuration (policy, read-only) for an access profile; oauth mode only. */
     configForProfile?: (profile: string) => SytelineConfig;
     verifier?: import('@modelcontextprotocol/server').OAuthTokenVerifier;
@@ -203,8 +202,7 @@ export function createHttpHandler(
   }
 ): (request: Request) => Promise<Response> {
   const limiter = deps.limiter ?? new SignInLimiter();
-  const service = (): SytelineClient | undefined =>
-    deps.serviceClient instanceof ServiceSessions ? deps.serviceClient.pick() : deps.serviceClient;
+  const service = (): SytelineClient | undefined => deps.serviceClient;
   const clientAddress = (request: Request): string => {
     if (options.trustProxy) {
       const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();

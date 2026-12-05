@@ -31,8 +31,6 @@ export interface SytelineConfig {
   policy: AccessPolicy;
   /** Where to write one JSON line per tool call: a file path or "stderr". Unset means no audit log. */
   auditLog?: string;
-  /** SyteLine sessions the shared service login may open over HTTP (service and oauth-service modes). */
-  serviceSessions: number;
 }
 
 function intFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -93,7 +91,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     requestTimeoutMs: intFromEnv(env, 'SYTELINE_TIMEOUT_SECONDS', 60) * 1000,
     maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024,
     policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100)),
-    auditLog: env.SYTELINE_AUDIT_LOG?.trim() || undefined,
-    serviceSessions: Math.min(intFromEnv(env, 'SYTELINE_SERVICE_SESSIONS', 1), 20)
+    auditLog: env.SYTELINE_AUDIT_LOG?.trim() || undefined
   };
 }

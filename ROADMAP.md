@@ -25,7 +25,7 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Security IDOs (SLUserNames, PortalUserNames, ESBSecurity*...) always denied, password, secret and token fields always hidden (found readable in the 2026-12-04 review)
 - [x] Cost mask covers SyteLine's cost buckets (AsmMatl, CgsTotal*, Der*Extended), and a dropped field is reported, not silently left out
 - [x] Throttle and log failed HTTP sign-ins; warn when signed in as sa
-- [x] Several service sessions over one login (SYTELINE_SERVICE_SESSIONS), so HTTP users don't wait in one line
+- SyteLine allows one session per user, so service mode serves callers in turn; per-user sign-in is the answer for teams
 - [x] Leave out method and event tools a profile can't use
 - [x] Token exchange marked experimental; exchanged tokens sent as Bearer
 

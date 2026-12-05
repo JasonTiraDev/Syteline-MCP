@@ -5,7 +5,7 @@ import dotenv from 'dotenv';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadConfig, type SytelineConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
-import { ServiceSessions, SytelineClient } from './syteline/client.js';
+import { SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
 import { createAuditSink } from './audit.js';
 import { ClientPool, createHttpHandler, loadHttpOptions, serveHttp, type HttpOptions } from './http.js';
@@ -38,9 +38,7 @@ let close: () => Promise<void>;
 
 if (httpOptions) {
   const pool = new ClientPool(config, audit);
-  const serviceClient = usesServiceLogin(httpOptions)
-    ? new ServiceSessions(config, config.serviceSessions, globalThis.fetch, audit)
-    : undefined;
+  const serviceClient = usesServiceLogin(httpOptions) ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
   // Each access profile's policy, for oauth mode, where a user's roles pick the profile.
   const profileConfigs = new Map<string, SytelineConfig>();
   const configForProfile = (profile: string) => {
