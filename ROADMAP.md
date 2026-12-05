@@ -23,6 +23,7 @@ Status key: `[x]` done on this branch, `[ ]` to do.
 - [x] Hide sensitive properties (e.g. cost) per profile: dropped from requests and results, refused in filters, sorts and writes (tested live)
 - [x] Read-only by default; writes need a profile (v2.2.0)
 - [x] Security IDOs (SLUserNames, PortalUserNames, ESBSecurity*...) always denied, password, secret and token fields always hidden (found readable in the 2026-12-04 review)
+- [x] Personal and bank data (SSN, birth date, salary, payroll, direct deposit, card and bank account numbers) refused and hidden in every profile unless `SYTELINE_ALLOW_PERSONAL_DATA=true`; found readable on the sandbox, lists checked against the Solution SDK's privacy utility (v2.5.0)
 - [x] Cost mask covers SyteLine's cost buckets (AsmMatl, CgsTotal*, Der*Extended), and a dropped field is reported, not silently left out
 - [x] Throttle and log failed HTTP sign-ins; warn when signed in as sa
 - SyteLine allows one session per user, so service mode serves callers in turn; per-user sign-in is the answer for teams

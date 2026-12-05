@@ -90,6 +90,87 @@ describe('customer-service cost mask', () => {
   });
 });
 
+describe('personal and bank data', () => {
+  // IDO and property names as found on a live SyteLine 10 sandbox (IdoCollections, /info/{ido}).
+  const personalIdos = [
+    'SLEmployees', 'SLEmployeeAlls', 'SLEmployeesInternal', 'SLEmployees_FT', 'FTEmployees', 'BTSOP_HC_EmployeeRates', 'ESBEmployeeTimeSheetViews',
+    'SLEmpSalaries', 'SLEmpPrBanks', 'SLEmpSelfServEmpPrBanks', 'SLEmpSelfServEmployees', 'SLEmpinssDependents', 'SLEmpChilds', 'SLEmpI9s', 'SLEmpInjuries',
+    'SLEmployeeDeductionViews', 'SLEmployeeWithholdingsViews', 'SLApplicants', 'SLAppRefs',
+    'SLPrbanks', 'SLPrChecks', 'SLPrHrss', 'SLPrLogs', 'SLPrdecds', 'SLPrtaxts', 'SLPrtrxs', 'SLPrtrxds', 'SLPrtrxps',
+    'SLComputePayrollReport', 'SLYearEndPayrollReport', 'SLExtPayrollInterfaceErrors', 'SLW2FormsSingleWideReport', 'SL1099FormPrintingReport',
+    'CCITrans', 'CCICards', 'CCIParms', 'InforPI_CSI_CreditCardInterface', 'SLCreditCardShippingAuthorizationReport',
+    'SLARCustomerBankAccounts', 'SLPLVendorBankAccounts', 'SLPLVoucherBankAccounts', 'NL_EInv_CreditorBankAccounts', 'NL_tmp_EInv_DebitorBankAccounts',
+    'EFTFiles', 'EFTFileDtls', 'JPEFTFiles', 'SLEFTOutputFileReport', 'SLAPWirePostingReport', 'SLRptTmpApWirePostings'
+  ];
+  // Share a prefix or a word with the list above but hold no personal data.
+  const businessIdos = ['SLItems', 'SLCustomers', 'SLVendors', 'SLBankHdrs', 'SLBankAddrs', 'SLPrices', 'SLPricecodes', 'SLProjs', 'SLProdcodes', 'SLPreqs', 'SLPrintInventoryTags', 'SLVchPrStaxs', 'SLGlbanks', 'EFTFormats', 'SLCoitems', 'SLJobs'];
+
+  it('denies HR, payroll, card and bank account IDOs in every profile', () => {
+    for (const env of [{}, { SYTELINE_PROFILE: 'full' }, { SYTELINE_PROFILE: 'customer-service' }, { SYTELINE_ALLOW_IDOS: '*' }]) {
+      const policy = loadPolicy(env, 100);
+      for (const ido of personalIdos) assert.ok(policyRefusal(policy, 'syteline_load_collection', { ido }), `${ido} with ${JSON.stringify(env)}`);
+      for (const ido of businessIdos) assert.equal(policyRefusal(policy, 'syteline_load_collection', { ido }), undefined, ido);
+    }
+    const message = policyRefusal(loadPolicy({}, 100), 'syteline_load_collection', { ido: 'SLEmployees' }) ?? '';
+    assert.match(message, /personal, payroll or bank data/);
+    assert.match(message, /SYTELINE_ALLOW_PERSONAL_DATA/);
+    assert.ok(policyRefusal(loadPolicy({ SYTELINE_PROFILE: 'full' }, 100), 'syteline_invoke_method', { ido: 'SLEmpPrBanks', method: 'Anything' }));
+  });
+
+  it('hides SSN, birth date, salary and bank numbers wherever they appear', () => {
+    const policy = loadPolicy({ SYTELINE_PROFILE: 'full' }, 100);
+    const hidden: Array<[string, string]> = [
+      ['SLEmployees', 'Ssn'], ['SLEmployees', 'DerDisplaySsn'], ['SLEmployees', 'DerFilteredSsn'], ['SLEmployees', 'UbChangedSsn'], ['SLEmployees', 'BirthDate'], ['SLEmployees', 'Salary'],
+      ['SLCustomers', 'BankAcctNo'], ['SLCustomers', 'CNLongBankAcctNo'], ['SLCustomers', 'BankTransitNumber'], ['SLCustomers', 'DerBankTransitNumMask'], ['SLCustomers', 'InternationalBankAccount'],
+      ['SLVendors', 'BankTransitNum'], ['SLVendors', 'VenBankTransitNum'], ['SLVendors', 'OverrideBankTransitNum'], ['SLVendors', 'DerFilterBankTransitNum'], ['SLVendors', 'InternationalBankAccountNumber'],
+      ['SLVendors', 'EFTBankNum'], ['SLVendors', 'TransitReference'], ['SLVendors', 'Account'], ['SLVendors', 'AccountName'], ['SLVendors', 'JPZenginAcctNo'], ['SLVendors', 'JPAccountRef1'], ['SLVendors', 'JPAccountOwnerName'], ['SLVendors', 'TaxRegNum1'],
+      ['SLBankHdrs', 'BankAcctNo'], ['SLBankHdrs', 'BankTransitNumber'], ['SLBankHdrs', 'BaBankNumber'], ['SLBankAddrs', 'BankNumber'], ['SLBankAddrs', 'JpZenginAcctNo'], ['SLBankAddrs', 'JpAccountHolderName'],
+      ['SLAnything', 'BankRoutingNum'], ['SLAnything', 'BankAccountNum'], ['SLAnything', 'DepAccount'], ['SLAnything', 'CardNum']
+    ];
+    for (const [ido, p] of hidden) assert.ok(isHidden(policy, ido, p), `${ido}.${p}`);
+    const visible: Array<[string, string]> = [
+      ['SLEmployees', 'DerSsnEnabled'], ['SLCustomers', 'CreditLimit'], ['SLCustomers', 'TaxRegNum1'], ['SLCustomers', 'BankCode'], ['SLCustomers', 'CustBank'], ['SLVendors', 'BankCode'], ['SLVendors', 'Name'],
+      ['SLBankHdrs', 'Acct'], ['SLBankHdrs', 'BankCode'], ['SLItemwhses', 'QtyTrans'], ['SLItemlocs', 'QuantityInTransit'], ['SLTransfers', 'TransitLoc'], ['SLCoitems', 'DueDate'], ['SLJobs', 'Account']
+    ];
+    for (const [ido, p] of visible) assert.equal(isHidden(policy, ido, p), false, `${ido}.${p}`);
+  });
+
+  it('lifts both lists only when the site sets SYTELINE_ALLOW_PERSONAL_DATA, and keeps the security floor', () => {
+    const policy = loadPolicy({ SYTELINE_PROFILE: 'full', SYTELINE_ALLOW_PERSONAL_DATA: 'true' }, 100);
+    assert.equal(policyRefusal(policy, 'syteline_load_collection', { ido: 'SLEmployees' }), undefined);
+    assert.equal(isHidden(policy, 'SLVendors', 'BankTransitNum'), false);
+    assert.ok(policyRefusal(policy, 'syteline_load_collection', { ido: 'SLUserNames' }));
+    assert.ok(isHidden(policy, 'SLAnything', 'UserPassword'));
+    assert.match(policy.summary ?? '', /personal and bank data allowed/);
+    // A site deny list still wins, with the ordinary message.
+    const both = loadPolicy({ SYTELINE_ALLOW_PERSONAL_DATA: 'true', SYTELINE_DENY_IDOS: 'SLEmpSalaries' }, 100);
+    assert.doesNotMatch(policyRefusal(both, 'syteline_load_collection', { ido: 'SLEmpSalaries' }) ?? '', /SYTELINE_ALLOW_PERSONAL_DATA/);
+    assert.equal(loadPolicy({ SYTELINE_ALLOW_PERSONAL_DATA: 'false' }, 100).personalDataAllowed, false);
+  });
+
+  it('strips bank numbers from a live-shaped load and refuses a filter on them', async () => {
+    const config = loadConfig({ ...CREDS, SYTELINE_PROFILE: 'full' });
+    const fetchImpl: typeof fetch = async (input) => {
+      if (String(input).includes('/token/')) return Response.json({ Token: 't' });
+      return Response.json({ Items: [{ VendNum: 'V1', Name: 'Acme', BankTransitNum: '021000021', Account: '123456789' }], MoreRowsExist: false });
+    };
+    const server = createServer(config, { client: new SytelineClient(config, fetchImpl) });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await server.connect(b);
+    const client = new Client({ name: 'test', version: '1.0.0' });
+    await client.connect(a);
+    const load = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLVendors', properties: ['*'] } });
+    const text = JSON.stringify(load.structuredContent);
+    assert.equal(load.isError, undefined, text);
+    assert.doesNotMatch(text, /021000021|123456789/);
+    assert.match(text, /Acme/);
+    const filtered = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLVendors', properties: ['VendNum'], filter: "BankTransitNum LIKE '0210%'" } });
+    assert.equal(filtered.isError, true);
+    const employees = await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLEmployees', properties: ['EmpNum'] } });
+    assert.equal(employees.isError, true);
+  });
+});
+
 describe('failed sign-ins', () => {
   it('blocks a user name after five failures in the window, and frees it afterwards', () => {
     let now = 0;

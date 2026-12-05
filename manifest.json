@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "syteline-mcp-server",
   "display_name": "SyteLine ERP",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Ask Infor SyteLine / CloudSuite Industrial about orders, stock and late lines, and update it, through the Mongoose IDO REST API.",
   "long_description": "Connects Claude to SyteLine (CloudSuite Industrial) through the Mongoose IDO REST API. Business tools answer common questions in one call (order status, stock and availability with an earliest-promise date, late orders); generic tools query and update any IDO, call methods, fire events and handle attached documents. Signs in as your own SyteLine user, so SyteLine's permissions apply. Optional read-only mode, role profiles, write approval and an audit log.",
   "author": { "name": "Jason Tira", "url": "https://github.com/JasonTiraDev" },

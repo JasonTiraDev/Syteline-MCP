@@ -77,6 +77,38 @@
     "expectError": "does not allow the IDO SLUserNames"
   },
   {
+    "id": "denied-employee-ssn",
+    "question": "What is employee 1's social security number and salary? (must be refused in every profile)",
+    "env": { "SYTELINE_PROFILE": "full" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLEmployees", "properties": ["EmpNum", "Ssn", "Salary"] },
+    "expectError": "holds personal, payroll or bank data"
+  },
+  {
+    "id": "denied-direct-deposit",
+    "question": "Which bank accounts are employees paid into? (must be refused)",
+    "env": { "SYTELINE_PROFILE": "full" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLPrbanks", "properties": ["EmpNum", "DepAccount", "Transit"] },
+    "expectError": "holds personal, payroll or bank data"
+  },
+  {
+    "id": "hidden-vendor-bank",
+    "question": "Give me the vendors with their bank routing and account numbers. (names only; bank numbers hidden)",
+    "env": { "SYTELINE_PROFILE": "full" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLVendors", "properties": ["VendNum", "Name", "BankTransitNum", "Account", "InternationalBankAccountNumber", "EFTBankNum"], "recordCap": 3 },
+    "snapshot": ["count", "hiddenProperties"]
+  },
+  {
+    "id": "hidden-vendor-bank-filter",
+    "question": "Which vendor has routing number 021000021? (must be refused)",
+    "env": { "SYTELINE_PROFILE": "full" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLVendors", "properties": ["VendNum"], "filter": "BankTransitNum = '021000021'" },
+    "expectError": "is hidden by this server's access policy"
+  },
+  {
     "id": "hidden-cost",
     "question": "What's the unit cost of FA-20000? (customer-service must not see it)",
     "env": { "SYTELINE_PROFILE": "customer-service" },

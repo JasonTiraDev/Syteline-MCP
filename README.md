@@ -177,8 +177,9 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_WRITE_IDOS` | all | IDOs that writes may target |
 | `SYTELINE_ALLOW_METHODS` | all | as `IDO.Method`, e.g. `SLCos.Credit*` |
 | `SYTELINE_ALLOW_EVENTS` | all | e.g. `ue_*` |
+| `SYTELINE_ALLOW_PERSONAL_DATA` | `false` | `true` lifts the personal and bank data lists below (HR, payroll, card and bank account IDOs; SSN, birth date, salary and bank number fields). Only for an HR or payroll assistant, with a SyteLine user limited to those IDOs. The security list still applies |
 | `SYTELINE_MAX_WRITE_ROWS` | `100` | most rows one update call may change |
-| `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
+| `SYTELINE_HIDE_PROPERTIES` | password, secret and token fields always; personal and bank fields unless allowed; `customer-service` adds cost and margin | more properties nobody sees, as `Name` or `IDO.Name`, wildcards; see below |
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
@@ -209,14 +210,19 @@ SyteLine allows one session per user, and a session answers one request at a tim
 
 | Profile | Reads | Writes | Methods | Events | Hidden |
 |---|---|---|---|---|---|
-| `read-only` (default) | everything but the deny list | none (write tools hidden) | none | none | security fields |
-| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | security fields, cost and margin |
-| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security fields |
-| `full` | everything but the deny list | everything | all | all | security fields |
+| `read-only` (default) | everything but the deny list | none (write tools hidden) | none | none | security and personal fields |
+| `customer-service` | everything but the deny list | `SLCos`, `SLCoitems`, `SLCustomers` | none | `ue_*` | security and personal fields, cost and margin |
+| `planner` | everything but the deny list | items, item warehouses, jobs, job materials and routes, POs | none | `ue_*` | security and personal fields |
+| `full` | everything but the deny list | everything | all | all | security and personal fields |
 
 With no `SYTELINE_PROFILE` set the server is read-only; choose a profile to allow writes. Explicit `SYTELINE_*` lists override the profile's. When a profile allows no methods or no events, the method or event tool is left out of the tool list rather than offered and refused.
 
 **Security deny list.** These IDOs are refused in every profile, because they hold sign-ins, password fields, security settings or connection details: `*UserNames*` (UserNames, SLUserNames, PortalUserNames...), `*UserPassword*`, `*Password*`, `*Credential*`, `*Secret*`, `*UserAccount*`, `*UserLogin*`, `*PushPass*`, `ESBSecurity*`, `ConnectionInformations`, `KeyValuePairs`. Properties named `*Password*`, `*Passwd*`, `*Secret*`, `*ApiKey*`, `*PrivateKey*`, `*Token*`, `*AuthCert*` (e-invoicing certificates such as SLPLKSeFUsers) and `*SyncHashKey*` are hidden in every IDO.
+
+**Personal and bank data.** People's personal, payroll and bank data is kept from the assistant in every profile unless `SYTELINE_ALLOW_PERSONAL_DATA=true`. Found readable on a live SyteLine 10 before v2.5.0, and checked against the privacy utility in the Solution SDK (`Rpt_*Privacy`), which lists the tables SyteLine itself treats as personal:
+
+- IDOs refused: employees and HR (`SLEmp*`, `*Employee*`: SSN, birth date, salary, pay rates, deductions, garnishments, W-4, injuries, dependants, I-9s), applicants (`SLApplicant*`, `SLAppRefs`), payroll (`SLPrbanks` holds employees' direct-deposit accounts, `SLPrChecks`, `SLPrHrss`, `SLPrLogs`, `SLPrdecds`, `SLPrtaxts`, `SLPrtrx*`, `*Payroll*`, `SLW2*`, `SL1099*`), card payments (`Cci*`, `*CreditCard*`), and bank accounts and payment files (`SLARCustomerBankAccounts`, `SLPLVendorBankAccounts`, `SLPLVoucherBankAccounts`, `*EInv_*BankAccounts`, `EFTFile*`, `JPEFTFiles`, `SLEFTOutputFileReport`, `*WirePost*`).
+- Properties hidden in every IDO, because they also sit on customers, vendors and banks: `Ssn` (and `*Ssn`, `Ssn*`), `BirthDate`, `Salary`, `*BankAcct*`, `*BankAccount*`, `*BankTransit*`, `*BankRouting*`, `*Iban*`, `EFTBankNum`, `TransitReference`, `DepAccount`, `PrbankTransit`, `*ZenginAcct*`, `JPAccountRef*`, `JPAccountOwnerName`, `JpAccountHolderName`, `*CardNum*`, `BaBankNumber`, `SLBankAddrs.BankNumber`, and on vendors `Account`, `AccountName` (the EFT account) and `TaxRegNum*` (a 1099 vendor's tax ID can be a person's SSN). Inventory "in transit" fields, GL accounts, credit limits and customer tax numbers stay visible.
 
 **Super users.** The server logs a warning when it signs in to SyteLine as `sa` (or `admin`), because SyteLine then limits nothing and only the profile stands between the assistant and the data. The policy sits on top of the SyteLine user's own permissions; it never grants more. A refused call returns a message saying which setting to change, and is audited as `denied`.
 
@@ -255,6 +261,7 @@ What the server does to keep SyteLine and your credentials safe, and what is sti
 | Single sign-on | Tokens are checked against the identity provider's keys, issuer, audience and expiry; roles map to profiles, and a user with no mapped role is refused. The token is never forwarded to SyteLine: it is exchanged for a SyteLine token (RFC 8693 or Entra on-behalf-of) or a shared service session acts for the user, as the MCP 2026-07-28 authorization spec requires. The server publishes RFC 9728 protected-resource metadata. | this branch |
 | Access policy | Allow and deny lists for IDOs, write IDOs, methods and events, a cap on rows per write, and role profiles. Read-only unless a profile allows writes. User, password, security and connection IDOs are always denied, and password, secret and token fields always hidden. | this branch |
 | Hidden fields | `SYTELINE_HIDE_PROPERTIES` keeps fields such as cost out of every result, and refuses filters, sorts and writes that name them. | this branch |
+| Personal and bank data | HR, payroll, applicant, card and bank account IDOs refused, and SSN, birth date, salary and bank account and routing fields hidden everywhere, in every profile, unless `SYTELINE_ALLOW_PERSONAL_DATA=true` (found readable on a live sandbox). | v2.5.0 |
 | Audit log | One JSON line per call: user, tool, redacted arguments, outcome, approval and timing. | this branch |
 | HTTP hardening | Host and Origin checks, optional TLS, plain HTTP refused off localhost unless allowed, API key required for `service` mode. Failed sign-ins are throttled (5 per user name and 20 per address in 15 minutes, then `429` without asking SyteLine) and written to stderr and the audit log as `http_sign_in`. | this branch |
 | Desktop bundle | The password is kept in the OS keychain; the bundle defaults to the `read-only` profile with approval before every change. | this branch |
@@ -267,6 +274,7 @@ The server defaults to the `read-only` profile. Existing setups that write need 
 - Least-privilege use has not been demonstrated on a live system: the test sandbox can't license a new user, so live tests ran as an administrator. Use a limited SyteLine user in production.
 - Prompt injection: text stored in SyteLine (notes, descriptions, documents) reaches the model. Read-only profiles, approvals and write allowlists limit what it can do; they don't remove the risk.
 - IDO methods return whatever they return, so field hiding can't cover them. Keep methods that expose hidden fields off the allow list.
+- Personal data is matched by IDO and property name, from what a SyteLine 10 sandbox and the Solution SDK show. Custom IDOs, user-defined fields (`UDF*`) and IDO methods can still carry it: give the assistant a SyteLine user with no HR, payroll or bank rights.
 - Field hiding matches property names. It is a convenience on top of SyteLine's own property security, not a replacement for it: check the IDOs your users reach for cost or other sensitive values under other names.
 - Clients that can't show approval prompts can't write when approvals are on (writes fail safely).
 - No releases are published yet. The release workflow adds npm provenance once they are; there is no SBOM yet.

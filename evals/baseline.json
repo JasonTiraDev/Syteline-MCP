@@ -119,5 +119,14 @@
     "summary.quantityShipped": 510,
     "shipments.0.shipmentId": 1,
     "shipments.0.carrier": "Swift Transportation"
+  },
+  "hidden-vendor-bank": {
+    "count": 3,
+    "hiddenProperties": [
+      "BankTransitNum",
+      "Account",
+      "InternationalBankAccountNumber",
+      "EFTBankNum"
+    ]
   }
 }
