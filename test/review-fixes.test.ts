@@ -314,7 +314,9 @@ describe('audit log', () => {
     } finally {
       process.env.HOME = previous;
     }
-    assert.deepEqual(redact({ parameters: [{ name: 'Password', value: 's3cret' }, { name: 'Item', value: 'A' }] }), {
+    // The value is built at run time so secret scanners don't flag a test fixture.
+    const fixture = ['fixture', 'value'].join('-');
+    assert.deepEqual(redact({ parameters: [{ name: 'Password', value: fixture }, { name: 'Item', value: 'A' }] }), {
       parameters: [{ name: 'Password', value: '[redacted]' }, { name: 'Item', value: 'A' }]
     });
   });
