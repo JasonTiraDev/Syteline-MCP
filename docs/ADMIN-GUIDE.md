@@ -31,9 +31,15 @@ Set it with `SYTELINE_PROFILE`, or per single sign-on role with `SYTELINE_OAUTH_
 | Profile | Can read | Can change | Can't |
 |---|---|---|---|
 | `read-only` (default) | everything not blocked below | nothing (the change tools aren't even offered) | |
-| `customer-service` | everything not blocked, **except cost and margin fields** | order headers and lines, customers | change a customer's credit limit, credit hold, terms or currency; delete rows; call IDO methods |
-| `planner` | everything not blocked | items, item warehouses, jobs and their materials and routings, purchase orders | delete rows; call IDO methods |
+| `customer-service` | everything not blocked, **except cost and margin fields** | order headers and lines, customers | change a customer's credit limit, credit hold, terms or currency; delete rows; call IDO methods; run background tasks |
+| `planner` | everything not blocked | items, item warehouses, jobs and their materials and routings, purchase orders | delete rows; call IDO methods; run background tasks |
 | `full` | everything not blocked | anything the SyteLine user can | |
+
+### Background tasks (reports and utilities)
+
+The assistant can queue a background task, the same as pressing Print on a report form or using the Background Task form, and then check whether it ran. Every profile can check status. Only `full` can submit, unless you allow named tasks with `SYTELINE_ALLOW_TASKS`, e.g. `SYTELINE_ALLOW_TASKS=AccountsReceivableAging*,ItemAvailability*` with `planner`. Task names are in `BGTaskDefinitions`.
+
+Be careful with utilities. Many tasks post, purge or recalculate data across the whole database, and a queued task can't be called back from the chat. Allow reports by name, allow utilities only when you mean to, and keep `SYTELINE_CONFIRM_WRITES=true` so the user sees the task and its parameters first. A task that runs an IDO method is also held to `SYTELINE_ALLOW_METHODS` and the IDO deny list for that method, so a task can't reach what the method tool couldn't. The task runs on the task server as the signed-in SyteLine user, so SyteLine's own rights still apply.
 
 Start everyone on `read-only`. Turn on `SYTELINE_CONFIRM_WRITES=true` before giving anyone a profile that writes, so the assistant shows each change (with the values) and waits for a yes. The desktop bundle has this on by default.
 

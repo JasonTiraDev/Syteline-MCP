@@ -15,6 +15,7 @@ Ask the way you'd ask a colleague. Use order, customer, item, job or PO numbers 
 | Which POs to chase | "Which late POs are holding up customer orders?" or "What's late from Acme Spokes?" |
 | How a job is going | "How is job 137 doing?" or "Which jobs are late?" |
 | What shipped | "Has order 3971 shipped? Tracking number?" |
+| Whether a report or utility ran | "Did the AR aging report run? Did anything fail overnight?" |
 | Anything else in SyteLine | "Show me the open lines on order 3971 with their warehouse", "List items in product code FA" |
 
 Tips:
@@ -29,6 +30,12 @@ Tips:
 Depending on your role, the assistant may be able to change orders, customers, items, jobs or POs. Before any change it shows you **what will change and the new values**, and waits for you to say yes. Read it before you approve. Nothing is saved if you say no.
 
 It works through SyteLine's own business rules, but not the screen's. Things a form fills in for you, such as a default price or warehouse, may not be filled in. Changing existing lines is safer than adding new ones. Check new lines in SyteLine afterwards.
+
+## Running reports and utilities
+
+If your role allows it, the assistant can queue a background task, such as a report, the same as pressing Print on a report form. It shows you the task and its settings and waits for your yes. The task runs on the server a little later, so the assistant gives you a task number; ask "has task 402 finished?" to check, and it tells you whether it succeeded, how long it took, and the error if it failed. Reports come out wherever SyteLine normally sends them, not in the chat.
+
+The easiest way to get a report's settings right is to say "run it like last time": the assistant copies them from an earlier run.
 
 ## What it can't see or change, and why
 
