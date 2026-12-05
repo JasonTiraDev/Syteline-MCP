@@ -7,11 +7,12 @@ import { registerFileTools } from './tools/files.js';
 import { registerBusinessTools } from './tools/business.js';
 import { registerOperationsTools } from './tools/operations.js';
 import { registerTaskTools } from './tools/tasks.js';
+import { registerInsightTools } from './tools/insights.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.6.0';
+export const SERVER_VERSION = '2.7.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =
@@ -23,7 +24,7 @@ const ICON = { src: `data:image/svg+xml;base64,${Buffer.from(ICON_SVG).toString(
 const INSTRUCTIONS = `Tools for a SyteLine / CloudSuite Industrial ERP through its Mongoose IDO REST API.
 The server signs in by itself; there is no login step.
 
-Common questions have their own tools, which take care of the IDOs and their quirks: syteline_order_status (where is an order), syteline_stock_check (can we ship an item, and when), syteline_late_orders (what is late), syteline_customer_credit (credit, AR balance and aging), syteline_late_purchase_orders (which POs to expedite), syteline_job_status (job progress, shortages and WIP), syteline_shipment_tracking (what shipped and its tracking), syteline_background_task_status (did a report or utility run, and did it fail). Prefer them, and use the IDO tools below for anything else.
+Common questions have their own tools, which take care of the IDOs and their quirks: syteline_order_status (where is an order), syteline_stock_check (can we ship an item, and when), syteline_late_orders (what is late), syteline_customer_credit (credit, AR balance and aging), syteline_late_purchase_orders (which POs to expedite), syteline_job_status (job progress, shortages and WIP), syteline_shipment_tracking (what shipped and its tracking), syteline_background_task_status (did a report or utility run, and did it fail; health for failure rates and run times), syteline_price_lookup (what a customer pays), syteline_credit_check (would an order exceed credit), syteline_finance_summary (AR and AP to-do counts), syteline_planning_exceptions (what the plan says is late or not needed). Prefer them, and use the IDO tools below for anything else.
 
 Working with IDOs:
 - Data lives in IDO collections. Standard ones are prefixed SL: SLItems, SLItemwhses, SLCustomers, SLVendors, SLCos (order headers), SLCoitems (order lines), SLPos, SLPoitems, SLJobs, SLJobmatls, SLItemLocs. IDO and property names are case-sensitive.
@@ -71,6 +72,7 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
   registerReadTools(server, client);
   registerBusinessTools(server, client);
   registerOperationsTools(server, client);
+  registerInsightTools(server, client);
   registerFileTools(server, client, { includeWrites: !config.readOnly });
   registerTaskTools(server, client, { includeSubmit: !config.readOnly });
   if (!config.readOnly) registerWriteTools(server, client);

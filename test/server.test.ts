@@ -90,9 +90,11 @@ describe('tool listing', () => {
 
     assert.deepEqual(Object.keys(byName).sort(), [
       'syteline_background_task_status',
+      'syteline_credit_check',
       'syteline_customer_credit',
       'syteline_download_document',
       'syteline_download_file',
+      'syteline_finance_summary',
       'syteline_fire_event',
       'syteline_get_ido_info',
       'syteline_invoke_method',
@@ -103,6 +105,8 @@ describe('tool listing', () => {
       'syteline_list_documents',
       'syteline_load_collection',
       'syteline_order_status',
+      'syteline_planning_exceptions',
+      'syteline_price_lookup',
       'syteline_shipment_tracking',
       'syteline_stock_check',
       'syteline_submit_background_task',
