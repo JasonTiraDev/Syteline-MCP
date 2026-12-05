@@ -153,7 +153,7 @@ export function registerFileTools(server: McpServer, client: SytelineClient, opt
         contentBase64: z.string().min(1).describe('File contents, base64-encoded.')
       }),
       outputSchema: z.object({ uploaded: z.boolean(), name: z.string(), size: z.number() }),
-      annotations: { ...UPLOAD, destructiveHint: false, idempotentHint: false }
+      annotations: { ...UPLOAD, idempotentHint: false }
     },
     guarded(client, 'syteline_upload_document', async (args, ctx) => {
       const bytes = fromBase64(args.contentBase64);

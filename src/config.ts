@@ -48,6 +48,8 @@ function boolFromEnv(env: NodeJS.ProcessEnv, name: string): boolean {
 }
 
 export interface LoadConfigOptions {
+  /** The profile comes from a signed-in user's role: settings may narrow it but never widen it. */
+  roleProfile?: boolean;
   /** False when callers bring their own SyteLine identity (HTTP user or passthrough mode). */
   requireCredentials?: boolean;
 }
@@ -64,6 +66,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     parsed = new URL(baseUrl);
   } catch {
     throw new Error(`SYTELINE_BASE_URL is not a valid URL: "${baseUrl}"`);
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`SYTELINE_BASE_URL must start with https:// or http://, got "${parsed.protocol}".`);
+  }
+  if (parsed.username || parsed.password) {
+    // The base URL is logged at startup; a login in it would end up in logs.
+    throw new Error('SYTELINE_BASE_URL must not contain a user name or password. Use SYTELINE_USERNAME and SYTELINE_PASSWORD.');
   }
 
   const token = env.SYTELINE_TOKEN || undefined;
@@ -90,7 +99,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadCo
     confirmWrites: boolFromEnv(env, 'SYTELINE_CONFIRM_WRITES'),
     requestTimeoutMs: intFromEnv(env, 'SYTELINE_TIMEOUT_SECONDS', 60) * 1000,
     maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024,
-    policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100)),
+    policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100), { roleProfile: options.roleProfile }),
     auditLog: env.SYTELINE_AUDIT_LOG?.trim() || undefined
   };
+}
+
+const LOCAL_HOSTS = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/i;
+
+/**
+ * A warning to log at startup when the server talks to SyteLine over plain
+ * HTTP to a host other than this machine: the sign-in sends the password and
+ * every call sends the session token, both readable on the wire.
+ */
+export function plainHttpWarning(baseUrl: string): string | undefined {
+  const url = new URL(baseUrl);
+  if (url.protocol !== 'http:' || LOCAL_HOSTS.test(url.hostname)) return undefined;
+  return `Warning: SYTELINE_BASE_URL uses plain http:// to ${url.hostname}. The SyteLine password and session token travel unencrypted; use https:// outside a test network.`;
 }

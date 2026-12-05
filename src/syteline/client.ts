@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { SytelineConfig } from '../config.js';
 import { log } from '../log.js';
 import type { AuditSink } from '../audit.js';
-import { isHidden, referencedProperties } from '../policy.js';
+import { isHidden, referencedProperties, unsafeExpression } from '../policy.js';
 
 /** An error from SyteLine or the network, with a message written for the model to act on. */
 export class SytelineError extends Error {
@@ -38,6 +38,8 @@ export interface RequestOptions {
   /** Skip the Authorization header (token and configuration endpoints). */
   anonymous?: boolean;
   headers?: Record<string, string>;
+  /** Largest body to read; a larger declared Content-Length is not downloaded. */
+  maxBytes?: number;
 }
 
 export interface BinaryResult {
@@ -63,6 +65,8 @@ const warnedSuperUser = new Set<string>();
 
 const SESSION_ENDED = /E=SessionDeleted|session has been deleted|session (has )?(expired|timed out)/i;
 const SESSION_LIMIT = /session count limit/i;
+/** The token each answered request was sent with, so a session-ended retry can tell if someone already signed in again. */
+const usedToken = new WeakMap<Response, string>();
 
 /** One SyteLine session: its token, and the queue its requests wait in. Shared by clients made with `actingAs`. */
 interface Session {
@@ -126,13 +130,16 @@ export class SytelineClient {
     options = this.guardHidden(path, options);
     const response = await this.send(path, { ...options, headers: { Accept: 'application/json', ...options.headers } });
     const text = await response.text();
-    if (!text) return {} as T;
     let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
-      // Some endpoints (token, older builds) answer with a bare string.
-      return text as T;
+      // The token and configuration endpoints (and older builds) answer with a bare string. Anything
+      // else that isn't JSON is a sign-in page, proxy or IIS error page: don't read it as "no rows".
+      if (options.anonymous) return (text ? text : {}) as T;
+      throw new SytelineError(
+        `SyteLine answered ${path.split('?')[0]} with ${text ? 'something that is not JSON' : 'an empty body'} (HTTP ${response.status}${text ? `: ${text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)}` : ''}). A proxy, sign-in page or IIS error may be in the way; check SYTELINE_BASE_URL.`
+      );
     }
     const method = body as MethodResponse;
     if (method && typeof method === 'object' && method.Success === false) {
@@ -141,7 +148,7 @@ export class SytelineClient {
       // still looks valid; Mongoose then answers 200 with this message. Sign in again once.
       if (SESSION_ENDED.test(message) && !options.anonymous && !retried && !this.config.token) {
         log('SyteLine ended the session, signing in again');
-        this.invalidateToken();
+        this.invalidateToken(usedToken.get(response));
         return this.json<T>(path, options, true);
       }
       if (SESSION_LIMIT.test(message)) {
@@ -161,6 +168,12 @@ export class SytelineClient {
    */
   private guardHidden(path: string, options: RequestOptions): RequestOptions {
     const policy = this.config.policy;
+    if (path.startsWith('load/')) {
+      for (const [what, expression] of [['filter', options.query?.filter], ['sort', options.query?.orderBy]] as const) {
+        const problem = unsafeExpression(expression === undefined || expression === null ? undefined : String(expression));
+        if (problem) throw new SytelineError(`The ${what} was not sent because ${problem}. Write it as a plain SQL WHERE or ORDER BY fragment.`);
+      }
+    }
     if (!policy?.hideProperties.patterns.length) return options;
     const [kind, rawIdo] = path.split('/');
     const ido = decodeURIComponent(rawIdo ?? '');
@@ -218,7 +231,7 @@ export class SytelineClient {
 
   async binary(path: string, options: RequestOptions = {}): Promise<BinaryResult> {
     options = this.guardHidden(path, options);
-    const response = await this.send(path, { ...options, headers: { Accept: '*/*', ...options.headers } });
+    const response = await this.send(path, { ...options, maxBytes: this.config.maxDownloadBytes, headers: { Accept: '*/*', ...options.headers } });
     const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
     const length = Number(response.headers.get('content-length') ?? 0);
     if (length > this.config.maxDownloadBytes) {
@@ -263,10 +276,7 @@ export class SytelineClient {
       headers['Content-Type'] = 'application/octet-stream';
       body = options.binary as unknown as BodyInit;
     }
-    if (!options.anonymous) {
-      const token = await this.getToken();
-      headers.Authorization = this.config.authScheme ? `${this.config.authScheme} ${token}` : token;
-    }
+    let token: string | undefined;
 
     // The token request is shared between calls, so only the caller's own requests follow its cancellation.
     const cancel = options.anonymous ? undefined : requestSignal.getStore();
@@ -281,6 +291,8 @@ export class SytelineClient {
           method: options.method ?? 'GET',
           headers,
           body,
+          // Never follow a redirect: the sign-in headers (username, password) would go with it.
+          redirect: 'error',
           signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout
         });
       };
@@ -288,8 +300,18 @@ export class SytelineClient {
         response = await request();
       } else {
         // Wait for the session's earlier requests (whatever their outcome), then hold it until the answer is read.
+        // The token is read in this request's turn, so a request queued behind a sign-in that ended
+        // the old session uses the new token instead of failing and signing in yet again.
         const turn = this.session.queue.then(async () => {
+          token = await this.getToken();
+          headers.Authorization = this.config.authScheme ? `${this.config.authScheme} ${token}` : token;
           const r = await request();
+          // Don't read a body that is already known to be over the download limit.
+          const length = Number(r.headers.get('content-length') ?? 0);
+          if (options.maxBytes && length > options.maxBytes) {
+            await r.body?.cancel().catch(() => undefined);
+            return new Response(null, { status: r.status, statusText: r.statusText, headers: r.headers });
+          }
           const buffered = new Response(await r.arrayBuffer(), { status: r.status, statusText: r.statusText, headers: r.headers });
           return buffered;
         });
@@ -300,26 +322,41 @@ export class SytelineClient {
       if (cancel?.aborted) throw new SytelineError('The request was cancelled.');
       if (timeout?.aborted) {
         throw new SytelineError(
-          `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). Narrow the request, for example with a filter or a smaller recordCap.`
+          options.method === 'POST'
+            ? `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). The change may or may not have been saved: read the data again before retrying, so it isn't made twice.`
+            : `SyteLine did not answer within ${this.config.requestTimeoutMs / 1000} seconds (SYTELINE_TIMEOUT_SECONDS). Narrow the request, for example with a filter or a smaller recordCap.`
         );
       }
+      if (error instanceof SytelineError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
+      const cause = (error as { cause?: { message?: string } })?.cause?.message ?? '';
+      if (/redirect/i.test(`${reason} ${cause}`)) {
+        throw new SytelineError(
+          `SyteLine at ${url.origin} answered with a redirect, which this server does not follow (sign-in details would go with it). Set SYTELINE_BASE_URL to the address it redirects to.`
+        );
+      }
       throw new SytelineError(`Could not reach SyteLine at ${url.origin}: ${reason}`);
     }
 
     if (response.status === 401 && !options.anonymous && !retried && !this.config.token) {
       log('401 from SyteLine, refreshing the session token');
-      this.invalidateToken();
+      this.invalidateToken(token);
       return this.send(path, options, true);
     }
     if (!response.ok) {
       throw await errorFromResponse(response, path);
     }
+    if (token) usedToken.set(response, token);
     return response;
   }
 
-  invalidateToken(): void {
+  /**
+   * Forgets the session token. Given the token a failed request used, only forgets it if it is
+   * still the current one: another request may already have signed in again.
+   */
+  invalidateToken(failed?: string): void {
     if (this.config.token) return;
+    if (failed !== undefined && this.session.token !== failed) return;
     this.session.token = undefined;
     this.session.tokenExpiresAt = 0;
   }

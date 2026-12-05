@@ -13,6 +13,9 @@ export const idoName = z
   .regex(/^[A-Za-z0-9_.]+$/, 'IDO names contain only letters, digits, underscore and dot')
   .describe('IDO collection name, case-sensitive, e.g. "SLItems", "SLCustomers", "SLCoitems".');
 
+/** Largest load_collection answer, in characters of JSON. */
+const MAX_RESULT_CHARS = 60_000;
+
 export function registerReadTools(server: McpServer, client: SytelineClient): void {
   const { defaultRecordCap, maxRecordCap } = client.config;
 
@@ -33,7 +36,10 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
           .array(z.string().min(1))
           .min(1)
           .describe('Property names to return, e.g. ["Item", "Description", "UM"]. Use ["*"] for all properties (expensive on wide IDOs).'),
-        filter: z.string().optional().describe("SQL WHERE fragment, e.g. CustNum = 'C000123'"),
+        filter: z
+          .string()
+          .optional()
+          .describe("SQL WHERE fragment, e.g. Item = 'BK-100'. Key fields such as CustNum, VendNum, CoNum, PoNum and Job are right-justified with leading spaces: match them with (CoNum = '3971' OR CoNum LIKE '% 3971'). No comments or semicolons."),
         orderBy: z.string().optional().describe('SQL ORDER BY fragment, e.g. "OrderDate DESC"'),
         recordCap: z
           .number()
@@ -43,11 +49,15 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
           .optional()
           .describe(`Maximum rows to return. Default ${defaultRecordCap}.`),
         distinct: z.boolean().optional().describe('Return distinct rows only.'),
+        readOnly: z
+          .boolean()
+          .optional()
+          .describe('true when you will not update these rows: SyteLine leaves out each row\'s _ItemId, so the answer is much smaller and faster. Leave it off to get _ItemId for syteline_update_collection.'),
         loadType: z.enum(['FIRST', 'NEXT', 'PREVIOUS', 'LAST']).optional().describe('Paging direction; use NEXT with a bookmark.'),
         bookmark: z.string().optional().describe('Bookmark from a previous call, for paging.'),
-        customLoadMethod: z.string().optional().describe('Custom Load Method (CLM) name, for IDOs that load through a method.'),
+        customLoadMethod: z.string().optional().describe('Custom Load Method (CLM) name, for IDOs that load through a method. Held to the method allow list.'),
         customLoadMethodParams: z.array(z.string()).optional().describe('Parameters for the custom load method, in order.'),
-        postQueryCommand: z.string().optional().describe('Post Query Command (PQC) name.')
+        postQueryCommand: z.string().optional().describe('Post Query Command (PQC): an IDO method run for each loaded row. Rarely needed; refused when the server is read-only, and held to the method allow list.')
       }),
       outputSchema: z.object({
         ido: z.string(),
@@ -56,6 +66,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
         bookmark: z.string().optional(),
         items: z.array(z.record(z.string(), z.unknown())),
         hiddenProperties: z.array(z.string()).optional(),
+        truncated: z.string().optional(),
         note: z.string().optional()
       }),
       annotations: READ_ONLY
@@ -75,19 +86,33 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
             distinct: args.distinct,
             loadType: args.loadType,
             bookmark: args.bookmark,
+            readOnly: args.readOnly || undefined,
             clm: args.customLoadMethod,
             clmParam: args.customLoadMethodParams?.join(','),
             pqc: args.postQueryCommand
           }
         }
       );
-      const items = normalizeItems(result.Items);
+      let items = normalizeItems(result.Items);
+      // Keep one answer to a size a model's context can take; wide IDOs with properties ["*"] run to megabytes.
+      let cut = 0;
+      while (items.length > 1 && JSON.stringify(items).length > MAX_RESULT_CHARS) {
+        const keep = Math.max(1, Math.floor(items.length * 0.75));
+        cut += items.length - keep;
+        items = items.slice(0, keep);
+      }
       return ok({
         ido: args.ido,
         count: items.length,
-        moreRowsExist: Boolean(result.MoreRowsExist),
-        bookmark: result.Bookmark || undefined,
+        moreRowsExist: Boolean(result.MoreRowsExist) || cut > 0,
+        // A cut page's bookmark would skip the rows left out, so it is dropped.
+        bookmark: cut > 0 ? undefined : result.Bookmark || undefined,
         items,
+        ...(cut > 0
+          ? {
+              truncated: `${cut} more rows were left out to keep this answer under ${MAX_RESULT_CHARS / 1000}k characters. Ask for fewer properties, a narrower filter or a smaller recordCap.`
+            }
+          : {}),
         ...(hiddenProperties.length
           ? {
               hiddenProperties,

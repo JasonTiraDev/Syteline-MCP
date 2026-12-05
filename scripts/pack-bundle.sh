@@ -9,4 +9,4 @@ npm run build
 cp -R manifest.json .mcpbignore package.json package-lock.json README.md dist "$stage"/
 [ -f LICENSE ] && cp LICENSE "$stage"/
 (cd "$stage" && npm ci --omit=dev --ignore-scripts --silent)
-npx -y @anthropic-ai/mcpb pack "$stage" "$root/syteline-mcp-server.mcpb"
+npx -y @anthropic-ai/mcpb@2.1.2 pack "$stage" "$root/syteline-mcp-server.mcpb"

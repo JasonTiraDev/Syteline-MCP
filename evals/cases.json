@@ -52,7 +52,7 @@
     "id": "late-purchase-orders",
     "question": "How many open purchase order lines were past due on 15 January 2024?",
     "tool": "syteline_load_collection",
-    "args": { "ido": "SLPoitems", "properties": ["PoNum", "PoLine"], "filter": "Stat = 'O' AND DueDate < '2024-01-15'", "recordCap": 1000 },
+    "args": { "ido": "SLPoitems", "properties": ["PoNum", "PoLine"], "filter": "Stat = 'O' AND DueDate < '2024-01-15'", "recordCap": 1000, "readOnly": true },
     "snapshot": ["count", "moreRowsExist"]
   },
   {

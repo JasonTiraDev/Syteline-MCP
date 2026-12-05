@@ -445,7 +445,7 @@ describe('2026 SDK features', () => {
       arguments: { ido: 'SLItems', changes: [{ action: 'delete', itemId: 'X' }] }
     });
     assert.equal(result.isError, undefined);
-    assert.deepEqual(asked, ['Allow SyteLine to delete 1 row in SLItems?']);
+    assert.deepEqual(asked, ['Allow SyteLine to delete 1 row in SLItems?\n1. delete']);
     assert.equal(apiCalls().length, 1);
   });
 

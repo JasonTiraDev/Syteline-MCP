@@ -15,6 +15,10 @@ import {
   num,
   quote,
   rightJustify,
+  resolveParty,
+  likeText,
+  sqlDate,
+  isoDate,
   today,
   type Row
 } from './business.js';
@@ -43,7 +47,7 @@ const hidden = (policy: AccessPolicy | undefined, ido: string, property: string)
  */
 export const paddedKey = (property: string, value: string) => {
   const v = value.trim();
-  return `(${property} = ${quote(v)} OR ${property} LIKE ${quote(`% ${v}`)})`;
+  return `(${property} = ${quote(v)} OR ${property} LIKE ${quote(`% ${likeText(v)}`)})`;
 };
 
 /** "123-0001" or "123" (suffix separate) -> job and suffix. */
@@ -60,7 +64,7 @@ async function findCustomer(client: SytelineClient, customer: string, properties
   const c = customer.trim();
   let { rows } = await loadRows(client, 'SLCustomers', properties, `CustNum = ${quote(rightJustify(c, 7))} AND CustSeq = 0`, { max: 2 });
   if (rows.length === 0) {
-    ({ rows } = await loadRows(client, 'SLCustomers', properties, `Name LIKE ${quote(`%${c}%`)} AND CustSeq = 0`, { orderBy: 'Name', max: 11 }));
+    ({ rows } = await loadRows(client, 'SLCustomers', properties, `Name LIKE ${quote(`%${likeText(c)}%`)} AND CustSeq = 0`, { orderBy: 'Name', max: 11 }));
   }
   return rows;
 }
@@ -70,7 +74,7 @@ async function findOrders(client: SytelineClient, order: string | undefined, cus
   const props = ['CoNum', 'CustNum', 'Cad0Name', 'CustPo', 'OrderDate', 'Stat', 'ShipCode', 'ShipCodeDesc'];
   let { rows } = await loadRows(client, 'SLCos', props, order ? `CoNum = ${quote(rightJustify(order, 10))}` : `CustPo = ${quote(customerPo!)}`, { max: 10 });
   if (rows.length === 0 && order) {
-    ({ rows } = await loadRows(client, 'SLCos', props, `CoNum LIKE ${quote(`%${order.trim()}`)}`, { max: 10 }));
+    ({ rows } = await loadRows(client, 'SLCos', props, `CoNum LIKE ${quote(`%${likeText(order.trim())}`)}`, { max: 10 }));
     rows = byTrailingNumber(rows, order);
   }
   return rows;
@@ -240,7 +244,7 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
         'Narrow it to a vendor, item, warehouse or buyer, or look ahead to lines falling due in the next N days.'
       ].join('\n'),
       inputSchema: z.object({
-        vendor: z.string().min(1).max(7).optional().describe('Vendor number (VendNum), e.g. "5".'),
+        vendor: z.string().min(1).max(60).optional().describe('Vendor number (VendNum), e.g. "5", or part of the vendor name.'),
         item: z.string().min(1).max(30).optional(),
         warehouse: z.string().min(1).max(4).optional(),
         buyer: z.string().min(1).max(30).optional().describe('Buyer on the PO header.'),
@@ -251,12 +255,18 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       annotations: READ_ONLY
     },
     guarded(client, 'syteline_late_purchase_orders', async ({ vendor, item, warehouse, buyer, daysAhead = 0, asOf = today(), limit = 100 }) => {
+      let vendNum: string | undefined;
+      if (vendor) {
+        const party = await resolveParty(client, 'vendor', vendor);
+        if ('answer' in party) return party.answer;
+        vendNum = party.number;
+      }
       const cutoff = addDays(asOf, daysAhead);
       const filter = [
         "Stat = 'O'",
         'QtyReceived < QtyOrdered',
-        `(DueDate < ${quote(cutoff)} OR PromiseDate < ${quote(cutoff)})`,
-        vendor ? `PoVendNum = ${quote(rightJustify(vendor, 7))}` : '',
+        `(DueDate < ${sqlDate(cutoff)} OR PromiseDate < ${sqlDate(cutoff)})`,
+        vendNum ? `PoVendNum = ${quote(rightJustify(vendNum, 7))}` : '',
         item ? `Item = ${quote(item)}` : '',
         warehouse ? `Whse = ${quote(warehouse)}` : '',
         buyer ? `PoBuyer = ${quote(buyer)}` : ''
@@ -303,10 +313,14 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
 
       // What the late material is holding up: open customer-order demand and stock, per item.
       const items = [...new Set(lines.map((l) => l.item).filter(Boolean))].slice(0, 200);
+      const checked = new Set(items);
+      // Items whose demand or stock didn't load in full: their impact is unknown, not zero.
+      const partial = new Set<string>();
       const demand = new Map<string, { openOrderQty: number; overdueOrderQty: number; earliestOrderDue?: string; orders: Set<string> }>();
       const onHand = new Map<string, number>();
-      for (let i = 0; i < items.length; i += 100) {
-        const batch = items.slice(i, i + 100);
+      // 40 items a batch keeps the query string well under IIS's default 2,048-character limit.
+      for (let i = 0; i < items.length; i += 40) {
+        const batch = items.slice(i, i + 40);
         const [co, stock] = await Promise.all([
           loadRows(client, 'SLCoitems', ['CoNum', 'Item', 'QtyOrdered', 'QtyShipped', 'DueDate', 'PromiseDate'], `Item IN (${inList(batch)}) AND Stat = 'O' AND QtyShipped < QtyOrdered`, { max: 5000 }),
           loadRows(client, 'SLItemwhses', ['Item', 'QtyOnHand', 'QtyAllocCo'], `Item IN (${inList(batch)})`, { max: 2000 })
@@ -323,8 +337,10 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
           demand.set(k, d);
         }
         for (const r of stock.rows) onHand.set(trim(r.Item), (onHand.get(trim(r.Item)) ?? 0) + num(r.QtyOnHand));
+        if (co.truncated || stock.truncated) for (const it of batch) partial.add(String(it));
       }
       const impact = (itemNum: string) => {
+        if (!checked.has(itemNum) || partial.has(itemNum)) return { unknown: true as const, note: 'Too many lines to check what this item is holding up; look it up with syteline_stock_check.' };
         const d = demand.get(itemNum);
         const stock = onHand.get(itemNum) ?? 0;
         if (!d) return { onHand: stock, openOrderQty: 0, shortForOrders: false };
@@ -357,8 +373,8 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       }
       const vendorNums = [...vendorTotals.keys()].slice(0, 100);
       const vendorNames = new Map<string, string>();
-      for (let i = 0; i < vendorNums.length; i += 100) {
-        const batch = vendorNums.slice(i, i + 100).map((v) => rightJustify(v, 7));
+      for (let i = 0; i < vendorNums.length; i += 60) {
+        const batch = vendorNums.slice(i, i + 60).map((v) => rightJustify(v, 7));
         const { rows: vrows } = await loadRows(client, 'SLVendors', ['VendNum', 'Name', 'Phone', 'Contact'], `VendNum IN (${inList(batch)})`, { max: batch.length });
         for (const v of vrows) vendorNames.set(trim(v.VendNum), String(v.Name ?? ''));
       }
@@ -462,7 +478,7 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
           `Stat IN (${inList(codes)})`,
           item ? `Item = ${quote(item)}` : '',
           warehouse ? `Whse = ${quote(warehouse)}` : '',
-          lateOnly ? `JobschEndDate < ${quote(asOf)}` : ''
+          lateOnly ? `JobschEndDate < ${sqlDate(asOf)}` : ''
         ]
           .filter(Boolean)
           .join(' AND ');
@@ -534,10 +550,13 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       const matlItems = [...new Set(matls.rows.map((m) => trim(m.Item)).filter(Boolean))];
       const stock = new Map<string, number>();
       if (matlItems.length) {
-        const { rows } = await loadRows(client, 'SLItemwhses', ['Item', 'Whse', 'QtyOnHand', 'QtyAllocjob'], `Item IN (${inList(matlItems.slice(0, 500))}) AND Whse = ${quote(String(header.Whse ?? ''))}`, {
-          max: 1000
-        });
-        for (const r of rows) stock.set(trim(r.Item), num(r.QtyOnHand));
+        // In batches, to keep each query string under IIS's default length limit.
+        for (let i = 0; i < Math.min(matlItems.length, 500); i += 40) {
+          const { rows } = await loadRows(client, 'SLItemwhses', ['Item', 'Whse', 'QtyOnHand'], `Item IN (${inList(matlItems.slice(i, i + 40))}) AND Whse = ${quote(String(header.Whse ?? ''))}`, {
+            max: 1000
+          });
+          for (const r of rows) stock.set(trim(r.Item), num(r.QtyOnHand));
+        }
       }
       const materials = matls.rows.map((m) => {
         // Units U = per unit made, L = per lot (the job); scrap factor inflates what must be issued.
@@ -597,8 +616,8 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
           order: z.string().min(1).max(10).optional().describe('Customer order number (CoNum), or its trailing digits.'),
           customerPo: z.string().min(1).max(25).optional(),
           shipmentId: z.number().int().positive().optional().describe('Shipment ID from the Shipping form.'),
-          customer: z.string().min(1).max(7).optional().describe('Customer number: shipments to this customer between since and asOf.'),
-          since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('With customer: earliest ship date (YYYY-MM-DD). Default 30 days before asOf.'),
+          customer: z.string().min(1).max(60).optional().describe('Customer number, or part of the name: shipments to this customer between since and asOf.'),
+          since: isoDate.optional().describe('With customer: earliest ship date (YYYY-MM-DD). Default 30 days before asOf.'),
           asOf: asOfDate,
           limit: z.number().int().min(1).max(500).optional().describe('Most shipments to list. Default 50.')
         })
@@ -618,12 +637,15 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       if (shipmentId !== undefined) {
         ({ rows: coShips, truncated } = await loadRows(client, 'SLCoShips', lineProps, `ShipmentId = ${shipmentId}`, { orderBy: 'CoNum, CoLine', max: 2000 }));
       } else if (customer) {
+        const party = await resolveParty(client, 'customer', customer);
+        if ('answer' in party) return party.answer;
+        const custNum = party.number;
         const from = since ?? addDays(asOf, -30);
         ({ rows: coShips, truncated } = await loadRows(
           client,
           'SLCoShips',
           lineProps,
-          `CoCustNum = ${quote(rightJustify(customer, 7))} AND ShipDate >= ${quote(from)} AND ShipDate <= ${quote(addDays(asOf, 1))}`,
+          `CoCustNum = ${quote(rightJustify(custNum, 7))} AND ShipDate >= ${sqlDate(from)} AND ShipDate < ${sqlDate(addDays(asOf, 1))}`,
           { orderBy: 'ShipDate DESC', max: 5000 }
         ));
       } else {

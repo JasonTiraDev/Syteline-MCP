@@ -10,7 +10,7 @@ import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.4.0';
+export const SERVER_VERSION = '2.5.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =
@@ -27,13 +27,14 @@ Common questions have their own tools, which take care of the IDOs and their qui
 Working with IDOs:
 - Data lives in IDO collections. Standard ones are prefixed SL: SLItems, SLItemwhses, SLCustomers, SLVendors, SLCos (order headers), SLCoitems (order lines), SLPos, SLPoitems, SLJobs, SLJobmatls, SLItemLocs. IDO and property names are case-sensitive.
 - Unsure of property names? Call syteline_get_ido_info before querying.
-- syteline_load_collection takes a SQL WHERE fragment over property names. Quote strings with single quotes, use 1/0 for flags and 'YYYY-MM-DD' for dates.
+- syteline_load_collection takes a SQL WHERE fragment over property names. Quote strings with single quotes, use 1/0 for flags and 'YYYYMMDD' for dates. No comments or semicolons.
+- Key fields such as CustNum, VendNum, CoNum, PoNum and Job are stored right-justified with leading spaces, so CoNum = '3971' finds nothing. Match them with (CoNum = '3971' OR CoNum LIKE '% 3971'). A row that "doesn't exist" usually means the key wasn't padded.
 - Ask only for the properties you need and page with the bookmark rather than raising recordCap.
 - IDO descriptions are also available as resources (syteline://ido/{ido}), and the prompts customer_order_review and item_snapshot cover common lookups.
 
 Changing data:
 - Load the row first. syteline_update_collection needs each row's _ItemId to update or delete it.
-- Writes run IDO business logic, as if the user saved the form. Confirm with the user before deleting, changing many rows, or calling a method or event you are unsure about.`;
+- Writes run IDO business logic and table triggers, but not the form's own scripts (defaults such as price lookup or converted quantities that the form fills in). Prefer changing existing rows to inserting new ones. Confirm with the user before deleting, changing many rows, or calling a method or event you are unsure about.`;
 
 export interface CreateServerOptions {
   /** Override the client, e.g. with a mocked fetch in tests. */

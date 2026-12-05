@@ -1,3 +1,4 @@
+import { policyRefusal } from '../policy.js';
 import type { SytelineClient } from './client.js';
 import { normalizeItems } from '../tools/common.js';
 import { log } from '../log.js';
@@ -57,8 +58,11 @@ export async function lookupValues(
   typed: string,
   options: { alsoMatch?: string; recordCap?: number; rightJustified?: boolean } = {}
 ): Promise<string[]> {
+  // Completions follow the access policy like every other read (IdoCollections holds only IDO names,
+  // and its results are filtered by the caller).
+  if (ido !== 'IdoCollections' && client.config.policy && policyRefusal(client.config.policy, 'syteline_load_collection', { ido })) return [];
   // Completion input comes from the user as they type: keep it to characters that are safe in a LIKE filter.
-  const prefix = typed.replace(/[^A-Za-z0-9 _.\-]/g, '');
+  const prefix = typed.replace(/[^A-Za-z0-9 .\-]/g, '');
   // Some keys (CustNum, CoNum, ...) are stored right-justified with leading spaces, and Mongoose
   // filters do not allow functions such as LTRIM, so also match the prefix after a space.
   const keyMatch = options.rightJustified

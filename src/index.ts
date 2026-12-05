@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import { loadConfig, type SytelineConfig } from './config.js';
+import { loadConfig, plainHttpWarning, type SytelineConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
 import { SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
@@ -30,6 +30,8 @@ try {
 }
 
 const audit = createAuditSink(config.auditLog);
+const httpWarning = plainHttpWarning(config.baseUrl);
+if (httpWarning) log(httpWarning);
 if (config.policy.hideProperties.patterns.length && config.policy.allowMethods.test('Any.Name') && !config.readOnly) {
   log('Note: every IDO method is allowed, and method results are not filtered for hidden properties. Set SYTELINE_ALLOW_METHODS to the methods the assistant needs.');
 }
@@ -44,7 +46,7 @@ if (httpOptions) {
   const configForProfile = (profile: string) => {
     let found = profileConfigs.get(profile);
     if (!found) {
-      found = loadConfig({ ...process.env, SYTELINE_PROFILE: profile }, { requireCredentials: false });
+      found = loadConfig({ ...process.env, SYTELINE_PROFILE: profile }, { requireCredentials: false, roleProfile: true });
       profileConfigs.set(profile, found);
     }
     return found;

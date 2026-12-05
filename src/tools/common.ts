@@ -9,7 +9,8 @@ import { log } from '../log.js';
 /** A successful result: structured data for clients, plus the same as JSON text for models that read text. */
 export function ok<T extends Record<string, unknown>>(data: T): CallToolResult & { structuredContent: T } {
   return {
-    content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    // Compact: indentation costs the model's context about 40% more for the same rows.
+    content: [{ type: 'text', text: JSON.stringify(data) }],
     structuredContent: data
   };
 }
@@ -47,7 +48,7 @@ export function guarded<A, R extends CallToolResult | InputRequiredResult = Call
         message: message?.slice(0, 500)
       });
     };
-    const refusal = policyRefusal(client.config.policy, toolName, (args ?? {}) as Record<string, unknown>);
+    const refusal = policyRefusal(client.config.policy, toolName, (args ?? {}) as Record<string, unknown>, { readOnly: client.config.readOnly });
     if (refusal) {
       log(`${toolName} refused by policy: ${refusal}`);
       audit('denied', refusal);
