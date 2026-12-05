@@ -111,7 +111,7 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
       annotations: READ_ONLY
     },
     guarded(client, 'syteline_customer_credit', async ({ customer, asOf = today(), limit = 50 }) => {
-      const props = ['CustNum', 'Name', 'CreditLimit', 'OrderCreditLimit', 'CreditHold', 'CreditHoldReason', 'CreditHoldDate', 'TermsCode', 'CurrCode', 'LastPaid', 'AvgDaysOs', 'DerOrderBal', 'DerPostedBal'];
+      const props = ['CustNum', 'Name', 'CreditLimit', 'OrderCreditLimit', 'CreditHold', 'CreditHoldReason', 'CreditHoldDate', 'TermsCode', 'CurrCode', 'LastPaid', 'AvgDaysOs', 'DerOrderBal', 'DerOutstandingAR'];
       const customers = await findCustomer(client, customer, props);
       if (customers.length === 0) return ok({ found: false, message: `No customer matches "${customer}".` });
       if (customers.length > 1) {
@@ -219,8 +219,9 @@ export function registerOperationsTools(server: McpServer, client: SytelineClien
             pastDue > 0 ? `${pastDue} is past due.` : 'Nothing is past due.'
           ].join(' ')
         },
-        // SyteLine's own figure, for comparison with the balance worked out from open transactions.
-        syteLinePostedBalance: cust.DerPostedBal === undefined ? undefined : round2(num(cust.DerPostedBal)),
+        // SyteLine's own outstanding AR, which postedBalance should equal. (SLCustomers.DerPostedBal is a
+        // stored running total that can drift; on the demo company it disagrees with the open items.)
+        syteLineOutstandingAR: cust.DerOutstandingAR === undefined ? undefined : round2(num(cust.DerOutstandingAR)),
         aging: { ...aging, pastDue, unappliedCredits: round2(unapplied) },
         unappliedCredits: unappliedRows.length ? unappliedRows.slice(0, 20) : undefined,
         openInvoices: open.slice(0, limit),

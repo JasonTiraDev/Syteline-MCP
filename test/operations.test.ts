@@ -14,7 +14,7 @@ const d = (iso: string) => `${iso.replace(/-/g, '')} 00:00:00.000`;
 
 const DATA: Record<string, Row[]> = {
   SLCustomers: [
-    { CustNum: '      4', CustSeq: '0', Name: 'Gilmore Two Wheelers', CreditLimit: '5000', CreditHold: '1', CreditHoldReason: 'PD', CreditHoldDate: d('2024-01-02'), TermsCode: 'N30', CurrCode: 'USD', DerOrderBal: '1500', DerPostedBal: '2600' }
+    { CustNum: '      4', CustSeq: '0', Name: 'Gilmore Two Wheelers', CreditLimit: '5000', CreditHold: '1', CreditHoldReason: 'PD', CreditHoldDate: d('2024-01-02'), TermsCode: 'N30', CurrCode: 'USD', DerOrderBal: '1500', DerOutstandingAR: '2600' }
   ],
   SLArtrans: [
     // Invoice 100: 1000 + 50 freight, 400 paid -> 650 open, due 2023-11-01 (75 days past due on 2024-01-15).

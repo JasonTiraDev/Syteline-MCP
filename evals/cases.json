@@ -103,7 +103,7 @@
     "question": "Can Gilmore Two Wheelers (customer 4) buy more on credit, and what do they owe? Treat today as 15 January 2024.",
     "tool": "syteline_customer_credit",
     "args": {"customer": "4", "asOf": "2024-01-15"},
-    "snapshot": ["found", "customer.name", "credit.creditHold", "credit.creditLimit", "credit.postedBalance", "syteLinePostedBalance", "credit.openOrderBalance", "credit.overLimit", "aging.pastDue", "aging.over90"]
+    "snapshot": ["found", "customer.name", "credit.creditHold", "credit.creditLimit", "credit.postedBalance", "syteLineOutstandingAR", "credit.openOrderBalance", "credit.overLimit", "aging.pastDue", "aging.over90"]
   },
   {
     "id": "customer-credit-by-name",
