@@ -49,6 +49,10 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
           .optional()
           .describe(`Maximum rows to return. Default ${defaultRecordCap}.`),
         distinct: z.boolean().optional().describe('Return distinct rows only.'),
+        readOnly: z
+          .boolean()
+          .optional()
+          .describe('true when you will not update these rows: SyteLine leaves out each row\'s _ItemId, so the answer is much smaller and faster. Leave it off to get _ItemId for syteline_update_collection.'),
         loadType: z.enum(['FIRST', 'NEXT', 'PREVIOUS', 'LAST']).optional().describe('Paging direction; use NEXT with a bookmark.'),
         bookmark: z.string().optional().describe('Bookmark from a previous call, for paging.'),
         customLoadMethod: z.string().optional().describe('Custom Load Method (CLM) name, for IDOs that load through a method. Held to the method allow list.'),
@@ -82,6 +86,7 @@ export function registerReadTools(server: McpServer, client: SytelineClient): vo
             distinct: args.distinct,
             loadType: args.loadType,
             bookmark: args.bookmark,
+            readOnly: args.readOnly || undefined,
             clm: args.customLoadMethod,
             clmParam: args.customLoadMethodParams?.join(','),
             pqc: args.postQueryCommand

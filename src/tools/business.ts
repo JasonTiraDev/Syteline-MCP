@@ -501,10 +501,12 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
     },
     guarded(client, 'syteline_late_orders', async ({ customer, item, warehouse, daysAhead = 0, asOf = today(), limit = 100 }) => {
       let custNum: string | undefined;
+      let custLabel: { customer: string; name?: string } | undefined;
       if (customer) {
         const party = await resolveParty(client, 'customer', customer);
         if ('answer' in party) return party.answer;
         custNum = party.number;
+        custLabel = { customer: party.number, name: party.name };
       }
       const cutoff = new Date(Date.parse(asOf) + daysAhead * 86_400_000).toISOString().slice(0, 10);
       // DueDate is always set; PromiseDate, when present, wins below.
@@ -566,6 +568,8 @@ export function registerBusinessTools(server: McpServer, client: SytelineClient)
       return ok(withoutHiddenPrices(client.config.policy, {
         asOf,
         dueBy: cutoff,
+        // Which customer a name was matched to, so the answer can say so.
+        ...(custLabel ? { forCustomer: custLabel } : {}),
         summary: {
           lines: lines.length,
           lateLines: late.length,

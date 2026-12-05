@@ -89,7 +89,6 @@ export const SENSITIVE_DENY_IDOS = [
   'SLPrparms*',
   'SLPrtaxts*',
   'SLPrtrx*',
-  'SLVchPrStax*',
   '*Payroll*',
   'SLW2*',
   'SL1099*',
