@@ -4,11 +4,12 @@ import { SytelineClient } from './syteline/client.js';
 import { registerReadTools } from './tools/read.js';
 import { registerWriteTools } from './tools/write.js';
 import { registerFileTools } from './tools/files.js';
+import { registerBusinessTools } from './tools/business.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.1.0';
+export const SERVER_VERSION = '2.3.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =
@@ -19,6 +20,8 @@ const ICON = { src: `data:image/svg+xml;base64,${Buffer.from(ICON_SVG).toString(
 
 const INSTRUCTIONS = `Tools for a SyteLine / CloudSuite Industrial ERP through its Mongoose IDO REST API.
 The server signs in by itself; there is no login step.
+
+Common questions have their own tools, which take care of the IDOs and their quirks: syteline_order_status (where is an order), syteline_stock_check (can we ship an item, and when), syteline_late_orders (what is late). Prefer them, and use the IDO tools below for anything else.
 
 Working with IDOs:
 - Data lives in IDO collections. Standard ones are prefixed SL: SLItems, SLItemwhses, SLCustomers, SLVendors, SLCos (order headers), SLCoitems (order lines), SLPos, SLPoitems, SLJobs, SLJobmatls, SLItemLocs. IDO and property names are case-sensitive.
@@ -49,13 +52,20 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
     },
     {
       capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
-      instructions: config.readOnly
-        ? `${INSTRUCTIONS}\n\nThis server is in read-only mode (SYTELINE_READ_ONLY); tools that change data are not available.`
-        : INSTRUCTIONS
+      instructions: [
+        INSTRUCTIONS,
+        config.readOnly ? 'This server is in read-only mode; tools that change data are not available.' : '',
+        config.policy.summary
+          ? `An access policy limits what you can use (${config.policy.summary}). A refusal from it is final; tell the user rather than working around it.`
+          : ''
+      ]
+        .filter(Boolean)
+        .join('\n\n')
     }
   );
 
   registerReadTools(server, client);
+  registerBusinessTools(server, client);
   registerFileTools(server, client, { includeWrites: !config.readOnly });
   if (!config.readOnly) registerWriteTools(server, client);
   registerResources(server, client);

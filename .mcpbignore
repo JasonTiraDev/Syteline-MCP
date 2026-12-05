@@ -1,0 +1,12 @@
+.env
+.env.*
+src/
+test/
+ReferenceDocs/
+scripts/
+.github/
+Dockerfile
+.dockerignore
+tsconfig*.json
+*.mcpb
+ROADMAP.md

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JasonTiraDev/syteline-mcp",
+  "title": "SyteLine ERP",
+  "description": "Infor SyteLine / CloudSuite Industrial ERP: orders, stock, late lines and any IDO, per-user sign-in.",
+  "repository": {
+    "url": "https://github.com/JasonTiraDev/Syteline-MCP",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/JasonTiraDev/Syteline-MCP",
+  "version": "2.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "syteline-mcp-server",
+      "version": "2.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SYTELINE_BASE_URL",
+          "description": "IDORequestService URL, ending in /IDORequestService/ido",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_CONFIG",
+          "description": "Mongoose configuration (site), e.g. SL_PROD",
+          "isRequired": true,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_USERNAME",
+          "description": "SyteLine user the server signs in as (stdio)",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_PASSWORD",
+          "description": "Password for SYTELINE_USERNAME",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_PROFILE",
+          "description": "full, read-only, customer-service or planner",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_CONFIRM_WRITES",
+          "description": "true asks the user to approve each write",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        },
+        {
+          "name": "SYTELINE_AUDIT_LOG",
+          "description": "File path (or stderr) for a JSON-lines audit log",
+          "isRequired": false,
+          "isSecret": false,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}

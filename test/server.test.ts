@@ -28,7 +28,8 @@ function makeConfig(overrides: Partial<SytelineConfig> = {}): SytelineConfig {
       SYTELINE_BASE_URL: BASE,
       SYTELINE_CONFIG: 'SL_TEST',
       SYTELINE_USERNAME: 'test-user',
-      SYTELINE_PASSWORD: 'not-a-real-password'
+      SYTELINE_PASSWORD: 'not-a-real-password',
+      SYTELINE_PROFILE: 'full'
     }),
     ...overrides
   };
@@ -93,9 +94,12 @@ describe('tool listing', () => {
       'syteline_fire_event',
       'syteline_get_ido_info',
       'syteline_invoke_method',
+      'syteline_late_orders',
       'syteline_list_configurations',
       'syteline_list_documents',
       'syteline_load_collection',
+      'syteline_order_status',
+      'syteline_stock_check',
       'syteline_update_collection',
       'syteline_upload_document',
       'syteline_upload_file'

@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyteLine MCP: ask your ERP</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* Same system as the showcase: white ground, ink, signal green band, mist panels; Space Grotesk display, Inter text. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mute:light-dark(#4a4f57,#a7b9ae);--green:light-dark(#00a862,#00b86b);--mist:light-dark(#eafaf2,#0e2419);--rule:light-dark(#d5ddd8,#1f3a2b)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(34px,5.4vw,58px);font-weight:700;text-wrap:balance;max-width:16ch}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:700;text-wrap:balance;margin-bottom:10px}
+h3{font-size:18px;font-weight:500;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+a{color:inherit}
+.band{padding-block:clamp(32px,4.5vw,72px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:18px;color:var(--mute);margin-top:18px}
+.sub{color:var(--mute);margin-bottom:24px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid var(--ink);margin-top:30px}
+.figs div{padding:14px 16px 0 0}
+.figs b{display:block;font:700 clamp(30px,4vw,44px)/1 "Space Grotesk",sans-serif;white-space:nowrap}
+.figs span{color:var(--mute);font-size:14px}
+.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg);position:sticky;top:0;z-index:2}
+.scroll a{flex:none;color:var(--ink);text-decoration:none;padding:10px 14px;border-radius:22px;border:1px solid var(--rule);font-size:15px;min-height:44px}
+.scroll a:hover,.scroll a:focus-visible{border-color:var(--green);outline:none}
+.strip{background:var(--green);color:#04130b}
+.strip h2{color:#04130b}
+.strip p{color:#05261a}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:22px;align-items:stretch}
+.flow div{background:#f3fff8;color:#04130b;border-radius:14px;padding:16px;position:relative;margin-right:28px}
+.flow div:not(:last-child)::after{content:"";position:absolute;right:-22px;top:50%;width:16px;height:2px;background:#04130b}
+.flow div:not(:last-child)::before{content:"";position:absolute;right:-23px;top:calc(50% - 5px);border:6px solid transparent;border-left:7px solid #04130b;border-right:0}
+.flow div:last-child{margin-right:0}
+.flow b{display:block;font:500 18px/1.2 "Space Grotesk",sans-serif;margin-bottom:4px}
+.flow span{font-size:14px;color:#05261a}
+.sec{border-bottom:1px solid var(--rule)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(20em,1fr));gap:18px}
+.card{background:var(--mist);border-radius:14px;padding:20px;display:flex;flex-direction:column}
+.card .ask{font-size:17px;font-weight:600;margin-bottom:10px}
+.card .kind{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin-bottom:6px}
+.card .kind.w{color:var(--green)}
+.card .ask::before{content:"“"}.card .ask::after{content:"”"}
+.card p{font-size:15px}
+.card .how{margin-top:auto;font-size:13px;color:var(--mute);border-top:1px solid var(--rule);padding-top:10px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;background:var(--ink);color:var(--bg);margin-left:6px;vertical-align:2px;font-family:Inter,sans-serif;font-weight:600;letter-spacing:0}
+.rails{display:grid;grid-template-columns:repeat(auto-fit,minmax(20em,1fr));gap:18px;margin-top:8px}
+.rails div{border-top:3px solid var(--green);padding-top:12px}
+.rails p{font-size:15px;margin:0}
+.run{display:grid;grid-template-columns:repeat(auto-fit,minmax(18em,1fr));gap:18px}
+.run>div{background:var(--mist);border-radius:14px;padding:20px}
+.run .who{color:var(--mute);font-size:14px;margin-bottom:8px}
+.run p{font-size:15px}
+.next{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink);max-width:900px}
+.next li{display:grid;grid-template-columns:11em minmax(0,1fr);gap:14px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.next b{font-family:"Space Grotesk",sans-serif;font-weight:500}
+.fine{font-size:14px;color:var(--mute)}
+.fine p{max-width:90ch}
+@media (max-width:760px){.flow{grid-template-columns:1fr}.flow div{margin:0 0 26px}.flow div:not(:last-child)::after{right:auto;left:50%;top:auto;bottom:-18px;width:2px;height:12px}.flow div:not(:last-child)::before{right:auto;left:calc(50% - 5px);top:auto;bottom:-24px;border:6px solid transparent;border-top:7px solid #04130b;border-bottom:0}.next li{grid-template-columns:1fr;gap:2px}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Ask your ERP. Get the answer.</h1>
+<p class="lede">SyteLine MCP is an open-source connector that lets AI assistants such as Claude work inside Infor SyteLine, the ERP that runs many mid-size manufacturers. People ask in plain English; the assistant looks up orders, stock, jobs and credit, and makes changes only when a person approves them.</p>
+<div class="figs">
+<div><b>10</b><span>everyday jobs tested live</span></div>
+<div><b>14</b><span>tools, from lookups to approved changes</span></div>
+<div><b>1 call</b><span>for “can we promise this order?”</span></div>
+<div><b>64</b><span>automated tests</span></div>
+</div>
+</div></header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#how">How it works</a><a href="#can">What it can do</a><a href="#safe">How it's kept safe</a><a href="#run">Ways to run it</a><a href="#next">What's next</a>
+</nav>
+
+<section class="band strip" id="how" aria-label="How it works"><div class="wrap">
+<h2>How it works</h2>
+<p>MCP (Model Context Protocol) is the open standard AI assistants use to plug into other software. This server is the plug for SyteLine: it turns a question into the right ERP lookups, checks each request against the company's rules, and hands back a clean answer.</p>
+<div class="flow" role="list">
+<div role="listitem"><b>A person asks</b><span>“Can we ship Gilmore's order this week?”</span></div>
+<div role="listitem"><b>The assistant</b><span>Claude, or any MCP client, picks the tools to use</span></div>
+<div role="listitem"><b>SyteLine MCP</b><span>Signs in as that person, applies the rules, logs the call</span></div>
+<div role="listitem"><b>SyteLine</b><span>Answers through its own business logic, as if from a form</span></div>
+</div>
+</div></section>
+
+<section class="band sec" id="can"><div class="wrap">
+<h2>What it can do</h2>
+<p class="sub">Real questions, run against a SyteLine demo company (Infor's sample bicycle maker, whose data stops in January 2024). Each answer came back in seconds.</p>
+<div class="cards">
+<div class="card"><div class="kind">Answers</div><div class="ask">Where's Gilmore's order PO-941879?</div><p>Order DC00003969: two Model-50 bike lines, 61 units worth $24,961, are 8 days late. The third line is closed, not late, because the tool reads SyteLine's own line status rather than just the date.</p><div class="how">One call · order status tool</div></div>
+<div class="card"><div class="kind">Answers</div><div class="ask">Can we promise them 61 more Model-50s?</div><p>Not from the main plant: it has none on hand against 4,100 units already ordered. 109 sit in four other warehouses, and 730 are in production. Answer: not without shorting other customers.</p><div class="how">One call · stock and promise-date tool</div></div>
+<div class="card"><div class="kind">Answers</div><div class="ask">Who has the most late orders?</div><p>314 late order lines for 13 customers, $5.4 million in all, ranked by value with each customer's oldest due date. The follow-up call list writes itself.</p><div class="how">One call · late orders tool</div></div>
+<div class="card"><div class="kind">Answers</div><div class="ask">What's stuck on the shop floor?</div><p>21 jobs are past due and 20 haven't started, including the one the Model-50 backlog depends on. 56 finished jobs are still open, and all 22 open purchase order lines are late.</p><div class="how">Two lookups</div></div>
+<div class="card"><div class="kind">Answers</div><div class="ask">Who's over their credit limit?</div><p>Six customers, and none is on hold. One has $2.6 million of open orders against a $150,000 limit. That's a conversation to have before the next truck leaves.</p><div class="how">One lookup plus the late orders</div></div>
+<div class="card"><div class="kind">Answers</div><div class="ask">Give me this morning's exceptions.</div><p>Customers, production, purchasing and credit in one digest, most urgent first. It ties the late job to the late orders it's holding up.</p><div class="how">Four lookups, under 3 seconds</div></div>
+<div class="card"><div class="kind w">Makes a change</div><div class="ask">Set up a Model-60 like the Model-50.</div><p>It copied the setup and asked first: “Allow SyteLine to insert 1 row?” Approved, the item saved like a form save. A follow-up change was declined, and nothing was written.</p><div class="how">Asks a person before every change</div></div>
+<div class="card"><div class="kind w">Makes a change</div><div class="ask">File this certificate on that order.</div><p>It found the order from the customer's PO number, attached the PDF and confirmed it. Downloading it back gave a byte-identical file.</p><div class="how">Documents in and out</div></div>
+<div class="card"><div class="kind w">Makes a change</div><div class="ask">Kick off the expedite workflow.</div><p>It read what the workflow does, asked for approval, then fired it and checked the workflow's reply to prove it really ran.</p><div class="how">SyteLine's event system</div></div>
+</div>
+</div></section>
+
+<section class="band sec" id="safe"><div class="wrap">
+<h2>How it's kept safe</h2>
+<p class="sub">An AI that can change an ERP needs guardrails. These are built in.</p>
+<div class="rails">
+<div><h3>No passwords in the chat</h3><p>The server signs in on its own. The AI never sees a password or token, and can't send one anywhere else.</p></div>
+<div><h3>Everyone as themselves</h3><p>Each person signs in with their own SyteLine login or company single sign-on, so SyteLine's own permissions apply to them, not a shared account.</p></div>
+<div><h3>A person approves changes</h3><p>Every insert, update, delete or workflow can require a click to approve. A declined change saves nothing.</p></div>
+<div><h3>Roles and limits</h3><p>Read-only, customer service and planner profiles decide what can be read or changed, with caps on how many rows one change can touch.</p></div>
+<div><h3>Sensitive fields stay hidden</h3><p>Fields such as cost and margin can be kept out of every answer, and searches on them are refused so they can't be guessed.</p></div>
+<div><h3>Everything on the record</h3><p>An audit log notes who asked, what ran, whether it was approved and how long it took.</p></div>
+</div>
+</div></section>
+
+<section class="band sec" id="run"><div class="wrap">
+<h2>Ways to run it</h2>
+<div class="run">
+<div><div class="who">One person, on a laptop</div><h3>Claude Desktop, one click</h3><p>Open the extension file, enter the SyteLine address and login, and start asking. It starts read-only, with approval on.</p></div>
+<div><div class="who">Developers</div><h3>Any MCP client</h3><p>Run it locally from the source code with Claude Code, Cursor or VS Code.</p></div>
+<div><div class="who">A whole team</div><h3>A shared server</h3><p>Run it next to SyteLine in Docker, behind the company's sign-in. Works with claude.ai team connectors and other remote clients.</p></div>
+</div>
+</div></section>
+
+<section class="band" id="next"><div class="wrap">
+<h2>What's next</h2>
+<ul class="next">
+<li><b>Release</b><span>The sign-in, guardrail and business-tool work is in review and goes into the next release.</span></li>
+<li><b>Easier install</b><span>Publish to npm and the MCP registry, so it's one command or one click from a directory.</span></li>
+<li><b>Prove it at scale</b><span>Test single sign-on with Microsoft Entra ID or Okta, and inside Infor's own cloud platform.</span></li>
+<li><b>More answers in one call</b><span>A built-in morning digest and more manufacturing views, such as shortages and purchasing.</span></li>
+</ul>
+</div></section>
+
+<footer class="band fine"><div class="wrap">
+<p>SyteLine MCP is open source under the MIT licence: <a href="https://github.com/JasonTiraDev/Syteline-MCP">github.com/JasonTiraDev/Syteline-MCP</a>. It is an independent project, not made or supported by Infor. SyteLine is a trademark of Infor.</p>
+<p>Examples were run on 3 December 2026 against a private demo system loaded with Infor's sample company data; every test record was removed afterward. Answers are summarized from the live results.</p>
+</div></footer>
+</body>
+</html>

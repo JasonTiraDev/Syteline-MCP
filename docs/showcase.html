@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyteLine MCP in Action</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+/* VOICE work: a sales proof for ERP buyers, factual and calm
+   IDEA a run log from the shop floor: every claim backed by the live call that produced it
+   PICTURE a full-bleed green band where each of 36 live calls is a block sized by its time
+   COLOUR white ground, ink #0b0b10, signal green band, mist panels; night #07130d
+   TYPE Space Grotesk 500/700 for display, Inter for text
+   LAYOUT headline across, figures in one ruled row, call strip full bleed; scenarios as text beside trace, stacked on phones */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#07130d);--ink:light-dark(#0b0b10,#e9f5ee);--mute:light-dark(#4a4f57,#a7b9ae);--green:light-dark(#00a862,#00b86b);--mist:light-dark(#eafaf2,#0e2419);--rule:light-dark(#d5ddd8,#1f3a2b);--write:light-dark(#0b0b10,#e9f5ee);--warn:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px);font-weight:700;text-wrap:balance;max-width:20ch}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:700;text-wrap:balance}
+h3{font-size:18px;font-weight:500;margin-bottom:8px}
+p{margin:0 0 12px;max-width:68ch}
+code{font:14px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{font-size:17px;color:var(--mute);margin-top:16px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));border-top:1px solid var(--ink);margin-top:28px}
+.figs div{padding:14px 16px 0 0}
+.figs b{display:block;font:700 clamp(30px,4vw,44px)/1 "Space Grotesk",sans-serif;white-space:nowrap}
+.figs span{color:var(--mute);font-size:14px}
+.strip{background:var(--green);color:#04130b}
+.strip h2{font-size:22px;font-weight:500;color:#04130b;margin-bottom:6px}
+.strip p{color:#05261a;font-size:15px}
+.row{display:grid;grid-template-columns:13em minmax(0,1fr) 6.5em;gap:14px;align-items:center;padding:9px 0;border-top:1px solid rgba(4,19,11,.25)}
+.row a{color:#04130b;font-weight:600;text-decoration:none}
+.row a:hover{text-decoration:underline}
+.row .t{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:14px}
+.bar{display:flex;gap:2px;height:30px}
+.blk{background:#f3fff8;border-radius:2px;min-width:5px;position:relative}
+.blk.w{background:#04130b}
+.blk.ap::after{content:"";position:absolute;left:50%;top:-7px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#fff;border:2px solid #04130b}
+.blk.no{background:repeating-linear-gradient(45deg,#04130b 0 3px,#f3fff8 3px 6px)}
+.blk.p{background:rgba(243,255,248,.45)}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:14px;font-size:14px;color:#05261a}
+.key i{display:inline-block;width:14px;height:14px;border-radius:2px;vertical-align:-2px;margin-right:6px}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-bottom:1px solid var(--rule);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;padding:10px 14px;border-radius:22px;border:1px solid var(--rule);font-size:15px;min-height:44px}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--green);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:2}}
+.sc{border-bottom:1px solid var(--rule)}
+.sc .head{display:flex;gap:18px;align-items:baseline;margin-bottom:22px;flex-wrap:wrap}
+.sc .n{font:700 44px/1 "Space Grotesk",sans-serif;color:var(--green)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px)}
+.ask{background:var(--mist);border-radius:14px;padding:16px 18px;margin:14px 0 18px;font-size:17px}
+.ask small{display:block;color:var(--mute);font-size:13px;margin-bottom:4px}
+.ans p{max-width:none}
+.val{border-left:3px solid var(--green);padding-left:14px;color:var(--mute);margin-top:16px}
+.trace{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}
+.trace li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.trace .ms{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px;white-space:nowrap}
+.trace .nt{grid-column:1/-1;font-size:15px}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;margin-left:6px;vertical-align:1px;background:var(--mist);color:var(--ink)}
+.tag.w{background:var(--write);color:var(--bg)}
+.tag.no{background:var(--warn);color:var(--bg)}
+.appr{grid-column:1/-1;font-size:14px;color:var(--mute)}
+.rails{display:grid;grid-template-columns:repeat(auto-fit,minmax(20em,1fr));gap:18px;margin-top:22px}
+.rails div{background:var(--mist);border-radius:14px;padding:18px}
+.rails p{font-size:15px;margin:0}
+.fine{font-size:14px;color:var(--mute)}
+.dig{margin:0 0 12px;padding-left:1.2em;max-width:68ch}.dig li{margin-bottom:8px}
+.fine p{max-width:90ch}
+@media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr) 5.5em}.row .bar{grid-column:1/-1;grid-row:2}}
+@media(prefers-reduced-motion:no-preference){.blk{animation:grow .7s ease-out both}@keyframes grow{from{transform:scaleY(0)}to{transform:scaleY(1)}}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Ten SyteLine jobs, done by asking</h1>
+<p class="lede">An AI assistant connected to SyteLine through the SyteLine MCP server answered real questions and made approved changes in a live demo system: order status, stock and promise dates, a new item, a document, a workflow trigger, team sign-in, production and purchasing exceptions, credit exposure and a morning digest. Every call below ran against SyteLine on 3 December 2026.</p>
+<div class="figs">
+<div><b>48</b><span>calls through the server</span></div>
+<div><b>15.4 s</b><span>total time for all of them</span></div>
+<div><b>4 of 5</b><span>write approvals granted, one declined</span></div>
+<div><b>0</b><span>test records left behind</span></div>
+</div>
+</div></header>
+
+<section class="band strip" aria-label="Every live call, sized by its time"><div class="wrap">
+<h2>Every call, sized by how long it took</h2>
+<p>Each block is one call through the MCP server. Most answers come back in under a second of ERP time.</p>
+<div id="rows"></div>
+<div class="key"><span><i style="background:#f3fff8"></i>Read</span><span><i style="background:#04130b"></i>Write</span><span><i style="background:rgba(243,255,248,.45)"></i>Prompt or autocomplete</span><span><i style="background:#fff;border:2px solid #04130b;border-radius:50%"></i>Asked a person first</span><span><i style="background:repeating-linear-gradient(45deg,#04130b 0 3px,#f3fff8 3px 6px)"></i>Declined, nothing written</span></div>
+</div></section>
+
+<nav class="scroll" aria-label="Scenarios">
+<a href="#orders">Order status</a><a href="#stock">Stock and supply</a><a href="#item">New item</a><a href="#docs">Attach a document</a><a href="#workflow">Trigger a workflow</a><a href="#onecall">One-call answers</a><a href="#team">Everyone as themselves</a><a href="#production">Jobs and POs</a><a href="#credit">Credit and AR</a><a href="#digest">Daily digest</a><a href="#guardrails">Guardrails</a>
+</nav>
+
+<section class="band sc" id="orders"><div class="wrap">
+<div class="head"><span class="n">1</span><h2>Answer “where’s my order?” while the customer is on the phone</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Customer service reps bounce between Customer Orders, order lines and inquiry forms to answer one call, and the open order list is cluttered with orders that have nothing left to ship.</p>
+<div class="ask"><small>The ask</small>Gilmore Two Wheelers is on the phone. What's still open for them, and is anything stuck?</div>
+<h3>What came back</h3>
+<p>Gilmore has <b>242 orders marked open, but only 13 still have anything to ship</b>: 26 lines, all for the Model-50 bicycle (FA-20000), 793 units, none shipped yet.</p>
+<p>The most recent is order DC00003969 (their PO-941879), 61 units due 7 January 2024. The oldest open line dates from February 2018. The other 229 open orders have no open lines and look ready to close.</p>
+<p>Every late line is the same item, so the next question is supply for FA-20000.</p>
+<p class="val">The rep picked the customer by typing part of the name; the server completed it from live SyteLine data. The built-in <code>customer_order_review</code> prompt runs the same read-only steps every time.</p>
+</div>
+<ol class="trace" data-s="s1"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="stock"><div class="wrap">
+<div class="head"><span class="n">2</span><h2>See stock in every warehouse and what's coming, in one answer</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Planners and expediters check item, warehouse, order and job screens separately to decide whether a backlog can ship. Stock sitting in another warehouse is easy to miss.</p>
+<div class="ask"><small>The ask</small>Can we ship the Model-50 backlog? Show me stock everywhere and what supply is coming.</div>
+<h3>What came back</h3>
+<p><b>Not from MAIN.</b> MAIN ships all 104 open lines (4,100 units across 83 orders for 10 customers; Price Brothers Dept Store alone is 2,131 units), and it has 0 on hand with 621 already allocated.</p>
+<p><b>109 units sit in other warehouses</b>: Bloomington 50, Memphis 29, Elkhart 20, Distribution Center 10. That covers Gilmore's latest 61-unit order by transfer.</p>
+<p>No purchase orders, as it's a manufactured item. Jobs DJ00000200 (420) and DJ00000300 (10) are released with nothing complete, and three firmed jobs of 100 each wait for release. Nine released jobs are fully complete but still open; closing them would clean up the schedule.</p>
+<p class="val">Uses the built-in <code>item_snapshot</code> prompt. "Model-50" completed to the item number from its description.</p>
+</div>
+<ol class="trace" data-s="s2"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="item"><div class="wrap">
+<div class="head"><span class="n">3</span><h2>Set up a new item, with a person approving each write</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>New product setup means copying fields by hand from a similar item, and mistakes in product code or cost method carry into costing and planning.</p>
+<div class="ask"><small>The ask</small>Set up MCPDEMO-60, "Bicycle, Model-60 e-Assist, 27.5 inch", the same way as the Model-50.</div>
+<h3>What came back</h3>
+<p>The assistant read the item schema, copied the Model-50's setup (EA, product code FG-100, manufactured, actual cost, FIFO) and checked the number was free.</p>
+<p>The server then asked the approver: <i>"Allow SyteLine to insert 1 row in SLItems?"</i> Approved, the item saved through SyteLine's own business logic, exactly like a form save, and came back Active.</p>
+<p>A follow-up change to the description was <b>declined</b>. The server wrote nothing and told the assistant so; a re-read confirmed the item was unchanged. The approved cleanup then deleted the demo item.</p>
+<p class="val">Approval mode (<code>SYTELINE_CONFIRM_WRITES=true</code>) puts a person in front of every insert, update, delete, method call, upload and event.</p>
+</div>
+<ol class="trace" data-s="s3"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="docs"><div class="wrap">
+<div class="head"><span class="n">4</span><h2>File a certificate against the right sales order</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Quality certificates, customer POs and drawings arrive by email and end up in shared drives, away from the order they belong to.</p>
+<div class="ask"><small>The ask</small>Attach this certificate of conformance to Gilmore's order for PO-941879.</div>
+<h3>What came back</h3>
+<p>The assistant found order DC00003969 from the customer's PO number, attached the PDF, and confirmed it in the order's document list.</p>
+<p>Downloading it back gave a <b>byte-identical file</b> (SHA-256 match). It is marked external, so it can go out with the order paperwork.</p>
+<p>For this demo the attachment was then removed: first its link to the order, then the stored file, and both were checked gone.</p>
+<p class="val">The certificate used here is a one-page sample made for the demo.</p>
+</div>
+<ol class="trace" data-s="s4"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="workflow"><div class="wrap">
+<div class="head"><span class="n">5</span><h2>Start a SyteLine workflow from a conversation</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Escalations like "expedite this order" live in email threads. SyteLine's Application Event System can route, notify and approve, but someone has to start it.</p>
+<div class="ask"><small>The ask</small>Order DC00003969 is at risk. Kick off the expedite workflow.</div>
+<h3>What came back</h3>
+<p>Before firing anything, the assistant read the event's handler to see what it does. After approval it fired the event with the order number and the reason, and the handler's outputs came back (Reply "Hello from" the demo site, Answer 42), which proves it ran.</p>
+<p>A misspelled event name shows why that check matters: <b>SyteLine still reports success</b>, but no output comes back. The assistant treats missing outputs as "nothing ran" instead of telling anyone the workflow started.</p>
+<p class="val">The demo handler simply returns values. In production the same event would hold notify, prompt or approval steps.</p>
+</div>
+<ol class="trace" data-s="s5"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="onecall"><div class="wrap">
+<div class="head"><span class="n">6</span><h2>Ask the business question, get the business answer in one call</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Scenarios 1 and 2 took five and eight calls, with the assistant joining orders, lines, warehouses and jobs itself. That works, but every join is a chance to get a status code or a padded key wrong.</p>
+<div class="ask"><small>The ask</small>Where is Gilmore's PO-941879? Can we promise them 61 more Model-50s? And which customers have the most waiting on us?</div>
+<h3>What came back</h3>
+<p><b>Order status:</b> PO-941879 is order DC00003969. Two Model-50 lines (61 units, $24,961) are 8 days late; the third line is closed, not late, because the tool reads SyteLine's line status rather than just the due date.</p>
+<p><b>Stock check:</b> 109 on hand, all outside MAIN (Bloomington 50, Memphis 29, Elkhart 20, Distribution Center 10), against 4,100 units of overdue orders and 730 in production. Its answer: 61 can't be promised from scheduled supply without shorting existing orders.</p>
+<p><b>Late orders:</b> 314 late lines across 13 customers, ranked by value with each customer's oldest due date, so the follow-up list writes itself.</p>
+<p class="val">Three purpose-built tools, <code>syteline_order_status</code>, <code>syteline_stock_check</code> and <code>syteline_late_orders</code>, do the joins inside the server. The generic tools are still there for everything else.</p>
+</div>
+<ol class="trace" data-s="s6"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="team"><div class="wrap">
+<div class="head"><span class="n">7</span><h2>Roll it out to a team: everyone signs in as themselves</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>One shared assistant login means everyone can do everything and the audit trail says "sa". Nobody signs off on that for an ERP.</p>
+<div class="ask"><small>The ask</small>Give the order desk and a read-only viewer the same assistant, through our company sign-in, and show me who did what.</div>
+<h3>What came back</h3>
+<p>The server ran as a shared HTTP service behind single sign-on (a local test identity provider standing in for Entra ID or Okta). Each request carried the person's own token; their role picked a profile.</p>
+<p><b>The viewer saw 9 tools; the order desk saw 14.</b> When the order desk tried to change an item, the policy refused it before SyteLine was called, and the audit log recorded it as <i>denied</i>, under their name.</p>
+<p>With the customer-service profile, a request for item cost came back without it, and a filter on cost was refused, so the figure can't be guessed by narrowing a query either.</p>
+<p class="val">Sign-in can also run as each person's own SyteLine user, or exchange their token for a SyteLine one. A user with no role gets nothing.</p>
+</div>
+<ol class="trace" data-s="s7"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="production"><div class="wrap">
+<div class="head"><span class="n">8</span><h2>Find the jobs and purchase orders that are holding up the floor</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Production control and purchasing each run their own past-due reports, and jobs that finished long ago stay open, cluttering the schedule.</p>
+<div class="ask"><small>The ask</small>Which jobs are behind, which are done but still open, and which purchase orders are late?</div>
+<h3>What came back</h3>
+<p><b>21 released jobs are past their scheduled end, and 20 of them have nothing completed</b>, with $232,362 of cost already charged. The biggest is DJ00000200: 420 Model-50 bicycles, the item from scenario 2 that is short against 4,100 units of customer orders.</p>
+<p><b>56 more released jobs are fully complete but still open.</b> Their remaining WIP nets to about zero, so they are ready for a close-out review.</p>
+<p><b>All 22 open purchase order lines are past due</b>, the oldest from January 2020: 17 lines of paint from National Paint Supply, 4 outside heat-treating and plating lines from Wilcox Processes, and one from Bicycle Parts Company, $2,718 still to receive in all.</p>
+<p class="val">Two plain reads with the generic <code>syteline_load_collection</code> tool, using SyteLine's own derived fields for remaining quantity and WIP.</p>
+</div>
+<ol class="trace" data-s="s8"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="credit"><div class="wrap">
+<div class="head"><span class="n">9</span><h2>Check credit exposure before the next shipment goes out</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>Credit decisions need AR, open orders and credit limits side by side. Those live on different forms, so orders for over-limit customers keep getting released.</p>
+<div class="ask"><small>The ask</small>Who is over their credit limit or carrying past-due invoices, and do any of them have big orders waiting?</div>
+<h3>What came back</h3>
+<p><b>SyteLine flags 6 customers as over their credit limit, and none is on credit hold.</b> The largest gap is Island Bicycles: $2.6 million of open orders against a $150,000 limit, $2.39 million of it already past due to ship.</p>
+<p>16 customers have past-due invoices totalling $395,174. The top five account for $263,549, led by South Shore Sporting Goods ($64,543 past due on a $100,000 limit, with a posted balance of $200,564).</p>
+<p>The answer for the credit manager: review Island Bicycles and South Shore before anything else ships to them.</p>
+<p class="val">One read of customer credit fields, joined with the late-orders result from scenario 6. Putting a customer on hold would be a write, and would ask a person first.</p>
+</div>
+<ol class="trace" data-s="s9"></ol>
+</div>
+</div></section>
+
+<section class="band sc" id="digest"><div class="wrap">
+<div class="head"><span class="n">10</span><h2>Start the day with one exceptions digest</h2></div>
+<div class="cols">
+<div class="ans">
+<h3>The problem</h3>
+<p>The morning meeting starts with five people reading five reports. Nobody sees how a late job, a late purchase order and an unhappy customer connect.</p>
+<div class="ask"><small>The ask</small>Give me this morning's exceptions: customers, production, purchasing and credit, most urgent first.</div>
+<h3>What came back</h3>
+<ol class="dig">
+<li><b>Customers:</b> 314 late order lines for 13 customers, $5.4 million. Price Brothers has the most lines (93), and Island Bicycles the most value.</li>
+<li><b>Production:</b> Model-50 job DJ00000200 is long past its end date with nothing complete, and it is the main supply for the 4,100-unit Model-50 backlog. 20 other jobs are past due, and 56 finished jobs should be closed.</li>
+<li><b>Purchasing:</b> 22 late PO lines from 3 vendors, mostly paint and outside processing.</li>
+<li><b>Credit:</b> Island Bicycles has $2.6 million of open orders on a $150,000 limit, with no hold. Six customers are over their limit.</li>
+</ol>
+<p class="val">The same four reads as scenarios 6, 8 and 9, under 3 seconds of SyteLine time. On a schedule, the digest can be posted to the team every morning.</p>
+</div>
+<ol class="trace" data-s="s10"></ol>
+</div>
+</div></section>
+
+<section class="band" id="guardrails"><div class="wrap">
+<h2>Guardrails built in</h2>
+<div class="rails">
+<div><h3>Credentials stay on the server</h3><p>The server signs in from its own environment. The AI model never sees a password or token. Give it a SyteLine user with only the rights it needs.</p></div>
+<div><h3>Each person as themselves</h3><p>Company single sign-on or per-user SyteLine sign-in, with roles mapped to profiles. Tokens are checked for issuer, audience and expiry, and never passed through.</p></div>
+<div><h3>Profiles and hidden fields</h3><p>Read-only mode removes every write tool. Customer service and planner profiles limit which IDOs, writes, methods and events are allowed. Cost and margin can be kept out of every answer.</p></div>
+<div><h3>Every call on the record</h3><p>An audit log writes one line per call: who, what, outcome, whether a person approved it, and how long it took. Secrets are redacted.</p></div>
+<div><h3>A person approves writes</h3><p>Approval mode asks before every change, as in scenarios 3 and 5. A declined change is never written.</p></div>
+<div><h3>SyteLine's rules still apply</h3><p>Writes go through IDO business logic, the same validation and triggers as a form save. Cancelling a request stops the SyteLine call behind it.</p></div>
+</div>
+</div></section>
+
+<footer class="band fine"><div class="wrap">
+<h3>How this was run</h3>
+<p>The SyteLine MCP server (v2.1.0) ran over stdio and was driven by an MCP client, the same way Claude Desktop or Claude Code connect to it, against a SyteLine demo system through the Mongoose IDO REST API. Tool calls, timings and results are taken from that live run; the asks and answers are written from those results. Approvals were answered by the test client.</p>
+<p>Found and fixed during these runs: SyteLine ends a session that receives two requests at once, which parallel tool calls trigger, so the server now sends one request at a time per session and signs in again if a session ends. A SyteLine user with no license module gets a vague "contact the system administrator" refusal, which the server now explains.</p>
+<p>Scenarios 1 to 5 use 6 of the server's 14 tools plus both prompts, a schema resource and autocomplete; scenario 6 uses the three business tools; scenario 7 ran the server over HTTP with a local test identity provider; scenarios 8 and 9 are read-only queries run the same day, and the digest in scenario 10 reuses their results. The other tools cover IDO method calls, binary fields, schema lookup and configuration lists. The sample company's data ends in January 2024, so its due dates are old. Server address, login and site names are masked. All records created for the demo were deleted and checked gone.</p>
+</div></footer>
+
+<script>
+{
+const D = {"s1":[{"t":"@complete","ms":298,"a":"","err":false,"n":"Typed \"Gil\": customer number completes to 4 (Gilmore Two Wheelers)"},{"t":"@prompt","ms":3,"a":"","err":false,"n":"Loaded the customer_order_review prompt for customer 4"},{"t":"syteline_load_collection","ms":179,"a":"","err":false,"n":"Gilmore Two Wheelers, Provo UT"},{"t":"syteline_load_collection","ms":317,"a":"","err":false,"n":"242 orders still open"},{"t":"syteline_load_collection","ms":345,"a":"","err":false,"n":"26 open lines on 13 orders, 793 units unshipped"}],"s2":[{"t":"@complete","ms":305,"a":"","err":false,"n":"Typed \"Model-50\": item completes to FA-20000"},{"t":"@prompt","ms":3,"a":"","err":false,"n":"Loaded the item_snapshot prompt for FA-20000"},{"t":"syteline_load_collection","ms":211,"a":"","err":false,"n":"Bicycle, Model-50, 26\", manufactured, FIFO cost $278.70"},{"t":"syteline_load_collection","ms":158,"a":"","err":false,"n":"5 warehouses: MAIN 0 on hand, 621 allocated; 109 elsewhere"},{"t":"syteline_load_collection","ms":125,"a":"","err":false,"n":"Warehouse names for the answer"},{"t":"syteline_load_collection","ms":344,"a":"","err":false,"n":"104 open lines, 4,100 units, 83 orders, 10 customers"},{"t":"syteline_load_collection","ms":165,"a":"","err":false,"n":"No open purchase orders"},{"t":"syteline_load_collection","ms":188,"a":"","err":false,"n":"14 jobs: 430 units released and unfinished, 300 firmed"}],"s3":[{"t":"@read","ms":359,"a":"","err":false,"n":"Read the SLItems schema resource (key: Item)"},{"t":"syteline_load_collection","ms":186,"a":"","err":false,"n":"Copied setup from FA-20000"},{"t":"syteline_load_collection","ms":177,"a":"","err":false,"n":"MCPDEMO-60 is free"},{"t":"syteline_update_collection","ms":318,"a":"Allow SyteLine to insert 1 row in SLItems? Approved.","err":false,"n":"Approved, item created by IDO business logic"},{"t":"syteline_load_collection","ms":285,"a":"","err":false,"n":"Read back: status Active"},{"t":"syteline_update_collection","ms":3,"a":"Allow SyteLine to update 1 row in SLItems? Declined.","err":true,"n":"Declined, nothing written"},{"t":"syteline_load_collection","ms":176,"a":"","err":false,"n":"Description unchanged"},{"t":"syteline_update_collection","ms":238,"a":"Allow SyteLine to delete 1 row in SLItems? Approved.","err":false,"n":"Approved, demo item deleted"},{"t":"syteline_load_collection","ms":205,"a":"","err":false,"n":"Verified: item no longer exists"}],"s4":[{"t":"syteline_load_collection","ms":294,"a":"","err":false,"n":"Order DC00003969, cust PO PO-941879"},{"t":"syteline_list_documents","ms":124,"a":"","err":false,"n":"No documents attached"},{"t":"syteline_upload_document","ms":192,"a":"","err":false,"n":"Attached CoC-DC00003969.pdf (1.1 KB)"},{"t":"syteline_list_documents","ms":122,"a":"","err":false,"n":"1 document, application/pdf"},{"t":"syteline_download_document","ms":107,"a":"","err":false,"n":"Downloaded back: byte-identical (SHA-256 match)"},{"t":"syteline_load_collection","ms":123,"a":"","err":false,"n":"Flagged external (Internal = 0), so it can travel with order paperwork"},{"t":"syteline_update_collection","ms":100,"a":"","err":false,"n":"Cleanup: removed the attachment link"},{"t":"syteline_load_collection","ms":106,"a":"","err":false,"n":"Found the stored file"},{"t":"syteline_update_collection","ms":97,"a":"","err":false,"n":"Cleanup: removed the stored file"},{"t":"syteline_list_documents","ms":116,"a":"","err":false,"n":"Order has no documents again"},{"t":"syteline_load_collection","ms":108,"a":"","err":false,"n":"No stored file left"}],"s5":[{"t":"syteline_load_collection","ms":253,"a":"","err":false,"n":"Read the handler before firing: Set Values action"},{"t":"syteline_fire_event","ms":491,"a":"Allow SyteLine to fire the event ue_LabApiEcho? Approved.","err":false,"n":"Approved, handler ran: Reply and Answer came back"},{"t":"syteline_fire_event","ms":115,"a":"Allow SyteLine to fire the event ue_LabApiEchoo? Approved.","err":false,"n":"Misspelled event: SyteLine still says success, but Reply is empty"}],"s6":[{"t":"syteline_order_status","ms":665,"a":"","err":false,"n":"PO-941879 is DC00003969: 2 lines late 8 days, 1 closed, $24,961 open"},{"t":"syteline_stock_check","ms":1622,"a":"","err":false,"n":"109 on hand outside MAIN, 4,100 overdue demand, 730 in production: 61 can't be promised"},{"t":"syteline_late_orders","ms":1053,"a":"","err":false,"n":"314 late lines, 13 customers, ranked by value"}],"s7":[{"t":"syteline_order_status","ms":1204,"a":"","err":false,"u":"viewer","n":"Viewer (read-only profile, 9 tools) looks up PO-941879"},{"t":"syteline_late_orders","ms":628,"a":"","err":false,"u":"order desk","n":"Order desk (customer-service profile, 14 tools) lists Gilmore's late lines"},{"t":"syteline_update_collection","ms":1,"a":"","err":true,"x":"denied","u":"order desk","n":"Order desk tries to change an item: refused by policy, SyteLine never called, audited as denied"},{"t":"syteline_fire_event","ms":415,"a":"","err":false,"u":"order desk","n":"Order desk fires an allowed ue_ event"},{"t":"syteline_load_collection","ms":1094,"a":"","err":false,"u":"customer service","n":"Asked for item cost: rows come back with item and description only"},{"t":"syteline_load_collection","ms":2,"a":"","err":true,"x":"denied","u":"customer service","n":"Filter on cost: refused, so the value can't be inferred"}],"s8":[{"t":"syteline_load_collection","ms":485,"a":"","err":false,"n":"141 released and firmed jobs: 21 past due (20 not started), 56 complete but open"},{"t":"syteline_load_collection","ms":609,"a":"","err":false,"n":"22 open PO lines, all past due, 3 vendors, $2,718 to receive"}],"s9":[{"t":"syteline_load_collection","ms":669,"a":"","err":false,"n":"66 customers: 6 over limit, none on hold, $395,174 past due"}],"s10":[{"t":"syteline_late_orders","ms":1053,"a":"","err":false,"n":"314 late lines, 13 customers, $5.4 million"},{"t":"syteline_load_collection","ms":485,"a":"","err":false,"n":"Jobs: 21 past due, 56 to close"},{"t":"syteline_load_collection","ms":609,"a":"","err":false,"n":"Purchasing: 22 late PO lines"},{"t":"syteline_load_collection","ms":669,"a":"","err":false,"n":"Credit: 6 over limit, none on hold"}]};
+const S = [["s1","Order status","#orders"],["s2","Stock and supply","#stock"],["s3","New item","#item"],["s4","Attach a document","#docs"],["s5","Trigger a workflow","#workflow"],["s6","One-call answers","#onecall"],["s7","Everyone as themselves","#team"],["s8","Jobs and POs","#production"],["s9","Credit and AR","#credit"]];
+const esc = v => String(v).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[c]);
+const writes = new Set(["syteline_update_collection","syteline_upload_document","syteline_fire_event","syteline_invoke_method","syteline_upload_file"]);
+const kind = c => c.t.startsWith("@") ? "p" : c.x || (c.err && c.a) ? "no" : writes.has(c.t) ? "w" : "r";
+const label = t => ({"@complete":"autocomplete","@prompt":"prompt","@read":"resource read"})[t] || t;
+const max = Math.max(...S.map(([k]) => D[k].reduce((a, c) => a + Math.max(c.ms, 40), 0)));
+document.getElementById("rows").innerHTML = S.map(([k, name, href]) => {
+  const calls = D[k], ms = calls.reduce((a, c) => a + c.ms, 0);
+  const blocks = calls.map(c => `<span class="blk ${kind(c)}${c.a ? " ap" : ""}" style="flex:0 0 calc(${(Math.max(c.ms, 40) / max * 100).toFixed(2)}% - 2px)" title="${esc(label(c.t) + ", " + c.ms + " ms")}"></span>`).join("");
+  return `<div class="row"><a href="${href}">${esc(name)}</a><div class="bar">${blocks}</div><span class="t">${calls.length} calls, ${(ms / 1000).toFixed(1)} s</span></div>`;
+}).join("");
+for (const ol of document.querySelectorAll(".trace")) {
+  ol.innerHTML = D[ol.dataset.s].map(c => {
+    const k = kind(c);
+    const tag = (k === "w" ? '<span class="tag w">write</span>' : k === "no" ? `<span class="tag no">${c.x || "declined"}</span>` : k === "p" ? '<span class="tag">protocol</span>' : "") + (c.u ? `<span class="tag">${esc(c.u)}</span>` : "");
+    const ap = c.a ? `<span class="appr">Asked: ${esc(c.a.replace(" -> ", ", "))}</span>` : "";
+    return `<li><span><code>${esc(label(c.t))}</code>${tag}</span><span class="ms">${c.ms} ms</span><span class="nt">${esc(c.n)}</span>${ap}</li>`;
+  }).join("");
+}
+}
+</script>
+</body>
+</html>

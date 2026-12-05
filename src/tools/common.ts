@@ -1,7 +1,9 @@
-import { CLIENT_CAPABILITIES_META_KEY, acceptedContent, inputRequired } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, acceptedContent, inputRequired, isInputRequiredResult } from '@modelcontextprotocol/server';
 import type { CallToolResult, InputRequiredResult, McpServer, ServerContext } from '@modelcontextprotocol/server';
 import * as z from 'zod';
-import { SytelineError, withRequestSignal } from '../syteline/client.js';
+import { SytelineError, withRequestSignal, type SytelineClient } from '../syteline/client.js';
+import { redact, type AuditRecord } from '../audit.js';
+import { policyRefusal } from '../policy.js';
 import { log } from '../log.js';
 
 /** A successful result: structured data for clients, plus the same as JSON text for models that read text. */
@@ -18,23 +20,60 @@ export function fail(message: string): CallToolResult {
 }
 
 /**
- * Wraps a tool handler so SyteLine and network errors come back as `isError` results,
- * and so cancelling the MCP request aborts the SyteLine calls it made.
+ * Wraps a tool handler so that:
+ * - the access policy is checked before anything reaches SyteLine,
+ * - SyteLine and network errors come back as `isError` results,
+ * - cancelling the MCP request aborts the SyteLine calls it made,
+ * - every call is written to the audit log, when one is configured.
  */
 export function guarded<A, R extends CallToolResult | InputRequiredResult = CallToolResult>(
+  client: SytelineClient,
   toolName: string,
   handler: (args: A, ctx: ServerContext) => Promise<R>
 ): (args: A, ctx: ServerContext) => Promise<R | CallToolResult> {
   return async (args: A, ctx: ServerContext) => {
+    const started = Date.now();
+    const audit = (outcome: AuditRecord['outcome'], message?: string) => {
+      if (!client.audit) return;
+      const approved = acceptedContent(ctx?.mcpReq?.inputResponses, 'confirm', confirmation)?.confirm === true ? true : undefined;
+      client.audit.write({
+        time: new Date(started).toISOString(),
+        user: client.identity,
+        tool: toolName,
+        args: redact(args) as Record<string, unknown>,
+        outcome,
+        approved,
+        ms: Date.now() - started,
+        message: message?.slice(0, 500)
+      });
+    };
+    const refusal = policyRefusal(client.config.policy, toolName, (args ?? {}) as Record<string, unknown>);
+    if (refusal) {
+      log(`${toolName} refused by policy: ${refusal}`);
+      audit('denied', refusal);
+      return fail(refusal);
+    }
     try {
-      return await withRequestSignal(ctx?.mcpReq?.signal, () => handler(args, ctx));
+      const result = await withRequestSignal(ctx?.mcpReq?.signal, () => handler(args, ctx));
+      if (isInputRequiredResult(result)) {
+        audit('awaiting_approval');
+      } else if ((result as CallToolResult).isError) {
+        const text = ((result as CallToolResult).content ?? []).map((c) => ('text' in c ? c.text : '')).join(' ');
+        audit(text.startsWith('The user did not approve') ? 'declined' : 'error', text);
+      } else {
+        audit('ok');
+      }
+      return result;
     } catch (error) {
       if (error instanceof SytelineError) {
         log(`${toolName} failed: ${error.message}`);
+        audit('error', error.message);
         return fail(error.message);
       }
       log(`${toolName} failed unexpectedly`, error);
-      return fail(`${toolName} failed: ${error instanceof Error ? error.message : String(error)}`);
+      const message = `${toolName} failed: ${error instanceof Error ? error.message : String(error)}`;
+      audit('error', message);
+      return fail(message);
     }
   };
 }

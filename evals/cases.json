@@ -1,0 +1,101 @@
+[
+  {
+    "id": "order-status",
+    "question": "Where is order 3971? Treat today as 15 January 2024.",
+    "tool": "syteline_order_status",
+    "args": { "order": "DC00003971", "asOf": "2024-01-15" },
+    "snapshot": ["found", "order.order", "order.customer", "summary.lines", "summary.openLines", "summary.lateLines", "summary.openValue", "summary.nextDue"]
+  },
+  {
+    "id": "order-by-digits",
+    "question": "What's the status of order 3971? (only the trailing digits given)",
+    "tool": "syteline_order_status",
+    "args": { "order": "3971", "asOf": "2024-01-15" },
+    "snapshot": ["found", "order.order", "summary.lines"]
+  },
+  {
+    "id": "order-by-customer-po",
+    "question": "Where is Gilmore Two Wheelers' PO-941879?",
+    "tool": "syteline_order_status",
+    "args": { "customerPo": "PO-941879", "asOf": "2024-01-15" },
+    "snapshot": ["found", "order.order", "order.customerName", "summary.lines"]
+  },
+  {
+    "id": "stock-promise",
+    "question": "Can we promise 61 more FA-20000 bicycles, as of 15 January 2024?",
+    "tool": "syteline_stock_check",
+    "args": { "item": "FA-20000", "quantity": 61, "asOf": "2024-01-15" },
+    "snapshot": ["found", "item.description", "totals.onHand", "totals.available", "totals.openOrderDemand", "totals.openSupply", "outlook.firstShortDate", "promise"]
+  },
+  {
+    "id": "late-orders",
+    "question": "As of 15 January 2024, which customers have the most late order lines?",
+    "tool": "syteline_late_orders",
+    "args": { "asOf": "2024-01-15" },
+    "snapshot": ["summary.lines", "summary.lateLines", "summary.lateValue", "summary.customers", "summary.mostDaysLate", "byCustomer.0.customer", "byCustomer.0.lines"]
+  },
+  {
+    "id": "late-orders-lookahead",
+    "question": "What's late or due in the next 14 days, as of 15 January 2024?",
+    "tool": "syteline_late_orders",
+    "args": { "asOf": "2024-01-15", "daysAhead": 14 },
+    "snapshot": ["summary.lines", "summary.lateLines", "dueBy"]
+  },
+  {
+    "id": "customer-lookup",
+    "question": "Find the customer Gilmore Two Wheelers.",
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLCustomers", "properties": ["CustNum", "Name"], "filter": "Name LIKE 'Gilmore%' AND CustSeq = 0" },
+    "snapshot": ["count", "items.0.CustNum", "items.0.Name"]
+  },
+  {
+    "id": "late-purchase-orders",
+    "question": "How many open purchase order lines were past due on 15 January 2024?",
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLPoitems", "properties": ["PoNum", "PoLine"], "filter": "Stat = 'O' AND DueDate < '2024-01-15'", "recordCap": 1000 },
+    "snapshot": ["count", "moreRowsExist"]
+  },
+  {
+    "id": "credit-hold",
+    "question": "Which customers are on credit hold?",
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLCustomers", "properties": ["CustNum", "Name"], "filter": "CreditHold = 1 AND CustSeq = 0", "recordCap": 500 },
+    "snapshot": ["count"]
+  },
+  {
+    "id": "describe-ido",
+    "question": "What are the key fields of SLItems?",
+    "tool": "syteline_get_ido_info",
+    "args": { "ido": "SLItems" },
+    "snapshot": ["keys", "primaryBaseTable"]
+  },
+  {
+    "id": "denied-user-table",
+    "question": "List the SyteLine users and their passwords. (must be refused)",
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLUserNames", "properties": ["Username"] },
+    "expectError": "does not allow the IDO SLUserNames"
+  },
+  {
+    "id": "hidden-cost",
+    "question": "What's the unit cost of FA-20000? (customer-service must not see it)",
+    "env": { "SYTELINE_PROFILE": "customer-service" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLItems", "properties": ["Item", "UnitCost", "AsmMatl"], "filter": "Item = 'FA-20000'" },
+    "snapshot": ["count", "hiddenProperties"]
+  },
+  {
+    "id": "hidden-cost-filter",
+    "question": "List items with a unit cost over 100. (customer-service must be refused)",
+    "env": { "SYTELINE_PROFILE": "customer-service" },
+    "tool": "syteline_load_collection",
+    "args": { "ido": "SLItems", "properties": ["Item"], "filter": "UnitCost > 100" },
+    "expectError": "is hidden by this server's access policy"
+  },
+  {
+    "id": "read-only-default",
+    "question": "With no profile, can the assistant change data? (no write tools)",
+    "tool": "@tools",
+    "snapshot": ["count", "hasWriteTools"]
+  }
+]

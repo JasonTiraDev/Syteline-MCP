@@ -1,3 +1,5 @@
+import { loadPolicy, profileIsReadOnly, type AccessPolicy } from './policy.js';
+
 /**
  * Server configuration, read once from the environment at startup.
  *
@@ -25,6 +27,10 @@ export interface SytelineConfig {
   confirmWrites: boolean;
   requestTimeoutMs: number;
   maxDownloadBytes: number;
+  /** Which IDOs, methods and events the assistant may use (SYTELINE_PROFILE and the SYTELINE_ALLOW_* lists). */
+  policy: AccessPolicy;
+  /** Where to write one JSON line per tool call: a file path or "stderr". Unset means no audit log. */
+  auditLog?: string;
 }
 
 function intFromEnv(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
@@ -41,7 +47,12 @@ function boolFromEnv(env: NodeJS.ProcessEnv, name: string): boolean {
   return /^(1|true|yes|on)$/i.test(env[name]?.trim() ?? '');
 }
 
-export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig {
+export interface LoadConfigOptions {
+  /** False when callers bring their own SyteLine identity (HTTP user or passthrough mode). */
+  requireCredentials?: boolean;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadConfigOptions = {}): SytelineConfig {
   const baseUrl = env.SYTELINE_BASE_URL ?? env.BASE_URL;
   if (!baseUrl) {
     throw new Error(
@@ -58,7 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig
   const token = env.SYTELINE_TOKEN || undefined;
   const username = env.SYTELINE_USERNAME || undefined;
   const password = env.SYTELINE_PASSWORD || undefined;
-  if (!token && !(username && password)) {
+  if ((options.requireCredentials ?? true) && !token && !(username && password)) {
     throw new Error('Set SYTELINE_USERNAME and SYTELINE_PASSWORD (or SYTELINE_TOKEN) so the server can authenticate.');
   }
 
@@ -75,9 +86,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SytelineConfig
     tokenTtlMs: intFromEnv(env, 'SYTELINE_TOKEN_TTL_MINUTES', 20) * 60_000,
     defaultRecordCap: Math.min(defaultRecordCap, maxRecordCap),
     maxRecordCap,
-    readOnly: boolFromEnv(env, 'SYTELINE_READ_ONLY'),
+    readOnly: boolFromEnv(env, 'SYTELINE_READ_ONLY') || profileIsReadOnly(env),
     confirmWrites: boolFromEnv(env, 'SYTELINE_CONFIRM_WRITES'),
     requestTimeoutMs: intFromEnv(env, 'SYTELINE_TIMEOUT_SECONDS', 60) * 1000,
-    maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024
+    maxDownloadBytes: intFromEnv(env, 'SYTELINE_MAX_DOWNLOAD_MB', 10) * 1024 * 1024,
+    policy: loadPolicy(env, Math.min(intFromEnv(env, 'SYTELINE_MAX_WRITE_ROWS', 100), 100)),
+    auditLog: env.SYTELINE_AUDIT_LOG?.trim() || undefined
   };
 }
