@@ -167,7 +167,7 @@ SyteLine allows one session per user, and a session answers one request at a tim
 
 | Variable | Default | Notes |
 |---|---|---|
-| `SYTELINE_BASE_URL` | required | e.g. `https://erp.example.com/IDORequestService/ido`. Plain `http://` on-prem works too (`BASE_URL` also accepted) |
+| `SYTELINE_BASE_URL` | required | e.g. `https://erp.example.com/IDORequestService/ido`. Must be `https://` or `http://`, with no login in it. Plain `http://` on-prem works, but the server logs a warning at startup unless the host is this machine, because the password and token travel unencrypted (`BASE_URL` also accepted) |
 | `SYTELINE_CONFIG` | `SL_PROD` | Mongoose configuration name |
 | `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | | stdio and `service` mode. Or `SYTELINE_TOKEN` for a pre-issued token |
 | `SYTELINE_PROFILE` | `read-only` | `read-only`, `customer-service`, `planner`, `full` (see below). Writes need one of the last three. Add `+personal` (e.g. `full+personal`) to allow personal and bank data for this profile |

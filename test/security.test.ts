@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
-import { loadConfig } from '../src/config.js';
+import { loadConfig, plainHttpWarning } from '../src/config.js';
 import { createServer } from '../src/server.js';
 import { SytelineClient } from '../src/syteline/client.js';
 import { isHidden, loadPolicy, policyRefusal } from '../src/policy.js';
@@ -158,5 +158,26 @@ describe('method and event tools', () => {
     assert.equal(planner.includes('syteline_fire_event'), false);
     const custom = await toolNames({ SYTELINE_PROFILE: 'customer-service', SYTELINE_ALLOW_METHODS: 'SLCos.Credit*' });
     assert.equal(custom.includes('syteline_invoke_method'), true);
+  });
+});
+
+describe('base URL checks', () => {
+  const creds = { SYTELINE_USERNAME: 'u', SYTELINE_PASSWORD: 'p' };
+
+  it('rejects schemes other than http and https', () => {
+    for (const url of ['file:///etc/passwd', 'ftp://erp/IDORequestService/ido', 'javascript:alert(1)']) {
+      assert.throws(() => loadConfig({ ...creds, SYTELINE_BASE_URL: url }), /must start with https:\/\/ or http:\/\//);
+    }
+  });
+
+  it('rejects a login embedded in the URL', () => {
+    assert.throws(() => loadConfig({ ...creds, SYTELINE_BASE_URL: 'https://sa:secret@erp/IDORequestService/ido' }), /must not contain a user name or password/);
+  });
+
+  it('warns about plain HTTP to another host only', () => {
+    assert.match(plainHttpWarning('http://tsrv03/IDORequestService/ido') ?? '', /plain http:\/\/ to tsrv03/);
+    assert.equal(plainHttpWarning('https://erp.example.com/IDORequestService/ido'), undefined);
+    assert.equal(plainHttpWarning('http://localhost:8080/IDORequestService/ido'), undefined);
+    assert.equal(plainHttpWarning('http://127.0.0.1/IDORequestService/ido'), undefined);
   });
 });
