@@ -12,7 +12,7 @@ import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.7.0';
+export const SERVER_VERSION = '2.8.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =

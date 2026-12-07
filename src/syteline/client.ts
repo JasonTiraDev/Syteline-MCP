@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import type { SytelineConfig } from '../config.js';
+import type { IonApiCredentials, SytelineConfig } from '../config.js';
 import { log } from '../log.js';
 import type { AuditSink } from '../audit.js';
 import { isHidden, referencedProperties, unsafeExpression } from '../policy.js';
@@ -72,6 +72,8 @@ const usedToken = new WeakMap<Response, string>();
 interface Session {
   token: string | undefined;
   tokenExpiresAt: number;
+  /** ION API only: the refresh token the last grant returned, if any. */
+  refreshToken?: string;
   tokenRequest: Promise<string> | undefined;
   /**
    * Mongoose ends a session that receives overlapping requests ("[E=SessionDeleted]"), and MCP
@@ -92,7 +94,7 @@ export class SytelineClient {
     private readonly fetchImpl: typeof fetch = globalThis.fetch,
     options: { identity?: string; audit?: AuditSink; session?: Session } = {}
   ) {
-    this.identity = options.identity ?? config.username ?? 'token';
+    this.identity = options.identity ?? config.username ?? (config.ion && !config.token ? `ion:${config.ion.tenant}` : 'token');
     this.audit = options.audit;
     this.session = options.session ?? {
       token: config.token,
@@ -154,6 +156,11 @@ export class SytelineClient {
       if (SESSION_LIMIT.test(message)) {
         throw new SytelineError(
           `SyteLine refused a new session for ${this.identity}: the user's session limit is reached. Close the user's other sessions (Session Management form) or wait for idle ones to expire, then try again.`
+        );
+      }
+      if (/Consumer Key is not found|Missing Mongoose configuration header/i.test(message)) {
+        throw new SytelineError(
+          `SyteLine reported a failure: ${message} Through the ION API gateway, SYTELINE_CONFIG must be the tenant's Mongoose configuration (often the tenant ID plus a site suffix, shown in the SyteLine client under Help > About), not the bare tenant ID. Leave SYTELINE_CONFIG unset to have the server look it up.`
         );
       }
       throw new SytelineError(`SyteLine reported a failure: ${message}`);
@@ -265,9 +272,12 @@ export class SytelineClient {
   private async send(path: string, options: RequestOptions, retried = false): Promise<Response> {
     const url = this.url(path, options.query);
     const headers: Record<string, string> = {
-      'X-Infor-MongooseConfig': this.config.configName,
+      ...(this.config.configName ? { 'X-Infor-MongooseConfig': this.config.configName } : {}),
       ...options.headers
     };
+    // Through the ION API gateway every call needs the bearer token, even the ones Mongoose answers
+    // without a sign-in when called directly (configurations).
+    options = options.anonymous && this.config.connection === 'ion' ? { ...options, anonymous: false } : options;
     let body: BodyInit | undefined;
     if (options.json !== undefined) {
       headers['Content-Type'] = 'application/json';
@@ -344,7 +354,7 @@ export class SytelineClient {
       return this.send(path, options, true);
     }
     if (!response.ok) {
-      throw await errorFromResponse(response, path);
+      throw await errorFromResponse(response, path, this.config.connection === 'ion');
     }
     if (token) usedToken.set(response, token);
     return response;
@@ -361,6 +371,7 @@ export class SytelineClient {
     this.session.tokenExpiresAt = 0;
   }
 
+
   private async getToken(): Promise<string> {
     if (this.session.token && Date.now() < this.session.tokenExpiresAt) return this.session.token;
     // Concurrent tool calls share one token request.
@@ -375,7 +386,83 @@ export class SytelineClient {
     await this.getToken();
   }
 
+  private async fetchIonToken(ion: IonApiCredentials): Promise<string> {
+    const timeout = this.config.requestTimeoutMs;
+    let result: { status: number; body: Record<string, unknown> } | undefined;
+    if (this.session.refreshToken) {
+      result = await ionTokenRequest(this.fetchImpl, ion, timeout, { grant_type: 'refresh_token', refresh_token: this.session.refreshToken }).catch(() => undefined);
+      this.session.refreshToken = undefined;
+      if (result && typeof result.body.access_token !== 'string') result = undefined;
+    }
+    result ??= await ionTokenRequest(
+      this.fetchImpl,
+      ion,
+      timeout,
+      ion.serviceAccountKey && ion.serviceAccountSecret
+        ? { grant_type: 'password', username: ion.serviceAccountKey, password: ion.serviceAccountSecret }
+        : { grant_type: 'client_credentials' }
+    );
+    const { status, body } = result;
+    const token = typeof body.access_token === 'string' ? body.access_token.trim() : '';
+    if (!token) {
+      const code = typeof body.error === 'string' ? body.error : `HTTP ${status}`;
+      const detail = typeof body.error_description === 'string' && body.error_description ? `: ${body.error_description.slice(0, 200)}` : '';
+      const hint = /service account/i.test(detail)
+        ? ' Download the .ionapi file again with Create Service Account turned on, for an Infor OS user linked to a SyteLine user.'
+        : /invalid_client/i.test(code)
+          ? ' The client id or secret is wrong, or the authorized app was deleted; download the .ionapi file again.'
+          : /ambiguous uri/i.test(detail)
+            ? ' The token URL is malformed; check pu and ot in the .ionapi file.'
+            : '';
+      throw new SytelineError(`The ION API gateway refused the sign-in (${code}${detail}).${hint}`, status);
+    }
+    const lifetime = Number(body.expires_in);
+    // Renew a minute early, so a call never leaves with a token about to lapse. No stated lifetime: SYTELINE_TOKEN_TTL_MINUTES.
+    const ttl = Number.isFinite(lifetime) && lifetime > 0 ? Math.max(lifetime - 60, lifetime / 2) * 1000 : this.config.tokenTtlMs;
+    this.session.token = token;
+    this.session.tokenExpiresAt = Date.now() + ttl;
+    this.session.refreshToken = typeof body.refresh_token === 'string' && body.refresh_token ? body.refresh_token : undefined;
+    log(`Acquired an ION API token for tenant ${ion.tenant}${this.config.configName ? `, configuration ${this.config.configName}` : ''}`);
+    return token;
+  }
+
+  /**
+   * In ion mode with no SYTELINE_CONFIG: asks the gateway which Mongoose configurations belong to
+   * the tenant (`configurations?configGroup=<ti>`). The bare tenant ID is often not the name: it is
+   * usually the tenant plus a site suffix, and the wrong name gives "Consumer Key is not found".
+   * Shared cloud servers list other applications' configurations without the group, so it is always sent.
+   */
+  async discoverConfiguration(): Promise<string> {
+    const ion = this.config.ion;
+    if (!ion) throw new SytelineError('Set SYTELINE_CONFIG to the Mongoose configuration name.');
+    const result = await this.json<{ Configurations?: string[] } | string[]>('configurations', { query: { configGroup: ion.tenant } });
+    const names = Array.isArray(result) ? result : result.Configurations ?? [];
+    if (names.length === 1) return names[0]!;
+    if (!names.length) {
+      throw new SytelineError(`The gateway lists no Mongoose configuration for tenant ${ion.tenant}. Set SYTELINE_CONFIG (it is shown in the SyteLine client under Help > About).`);
+    }
+    throw new SytelineError(`Tenant ${ion.tenant} has several Mongoose configurations (${names.join(', ')}). Set SYTELINE_CONFIG to the one to use.`);
+  }
+
+  /** ION API only: revokes the token (`pu` + `or`) on shutdown, so a copied token stops working. Best effort. */
+  async signOut(): Promise<void> {
+    const ion = this.config.ion;
+    const token = this.session.token;
+    if (!ion?.revokeUrl || !token || this.config.token) return;
+    this.session.token = undefined;
+    this.session.tokenExpiresAt = 0;
+    this.session.refreshToken = undefined;
+    await this.fetchImpl(ion.revokeUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token, token_type_hint: 'access_token', client_id: ion.clientId, client_secret: ion.clientSecret }).toString(),
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000)
+    }).catch(() => undefined);
+  }
+
   private async fetchToken(): Promise<string> {
+    if (this.config.connection === 'ion' && this.config.ion) return this.fetchIonToken(this.config.ion);
     const { username, password, configName } = this.config;
     if (!username || !password) {
       throw new SytelineError('The SyteLine token was rejected and no SYTELINE_USERNAME/SYTELINE_PASSWORD are set to get a new one.');
@@ -414,7 +501,42 @@ export class SytelineClient {
   }
 }
 
-async function errorFromResponse(response: Response, path: string): Promise<SytelineError> {
+/**
+ * ION API gateway sign-in, for SytelineClient: an OAuth 2.0 form POST to the tenant's token
+ * endpoint (`pu` + `ot`). With a service account in the .ionapi file (`saak`/`sask`) it is the
+ * password grant Infor documents for backend-service apps; without one, client credentials.
+ * A refresh token, when one came back, is tried first so the service account isn't re-sent.
+ */
+async function ionTokenRequest(
+  fetchImpl: typeof fetch,
+  ion: IonApiCredentials,
+  timeoutMs: number,
+  form: Record<string, string>
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  let response: Response;
+  try {
+    response = await fetchImpl(ion.tokenUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: new URLSearchParams({ ...form, client_id: ion.clientId, client_secret: ion.clientSecret }).toString(),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new SytelineError(`Could not reach the ION API token endpoint at ${new URL(ion.tokenUrl).origin}: ${reason}`);
+  }
+  const text = await response.text();
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    body = { error_description: text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) };
+  }
+  return { status: response.status, body };
+}
+
+async function errorFromResponse(response: Response, path: string, ion = false): Promise<SytelineError> {
   let detail = '';
   try {
     const text = await response.text();
@@ -430,7 +552,9 @@ async function errorFromResponse(response: Response, path: string): Promise<Syte
   detail = detail.trim().slice(0, 500);
   const hint =
     response.status === 401
-      ? ' Authentication failed: check SYTELINE_USERNAME, SYTELINE_PASSWORD and SYTELINE_CONFIG.'
+      ? ion
+        ? ' The ION API gateway rejected the token: check the .ionapi file (SYTELINE_IONAPI_FILE) and SYTELINE_CONFIG.'
+        : ' Authentication failed: check SYTELINE_USERNAME, SYTELINE_PASSWORD and SYTELINE_CONFIG.'
       : response.status === 404
         ? ' Check the IDO, method or event name (they are case-sensitive).'
         : '';
