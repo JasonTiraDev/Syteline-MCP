@@ -71,7 +71,17 @@ Through the ION API gateway, set `SYTELINE_IONAPI_FILE` instead of the user name
 
 ## Live test
 
-`scripts/dev-live-test.mjs` runs every tool against a sandbox, including the form, extension class and report loops, with `ZZ_MCP_` test objects, and removes the test assembly afterwards. See the PR for the latest run.
+`scripts/dev-live-test.mjs` runs every tool against a sandbox, including the form, extension class and report loops, with `ZZ_MCP_` test objects, and removes the test assembly before and after.
+
+Last run (2026-12-07, JTDEMO_DALS, SDK 2026.10.01.12): 24 of 25 steps passed. The one failure was the first form import, because the test form from an earlier run was still there; the script now replaces a leftover form instead.
+
+What the runs showed:
+
+- Checking out an assembly does not check out its source files. The source file needs its own check-out, and its own check-in before the assembly's.
+- `IdoCustomAssemblyDeleteSp` refuses a checked-out assembly; undo the check-outs first. Deleting the production copy also removes the development row (deleting copy 1 afterwards returns 11).
+- A `BGTaskHistories` row exists from submission; a task is finished only once `CompletionDate` is set.
+- The Workspace's `ReviewBundle` CLM takes a page size from 1 to 200.
+- A site form can be imported and replaced over REST, but no REST delete was found: `AppForms` lists Explorer forms, not form definitions. Remove `ZZ_MCP_UomTest` in Form Designer or FormSync.
 
 ## Not built yet
 

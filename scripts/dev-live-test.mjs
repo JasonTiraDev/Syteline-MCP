@@ -106,6 +106,8 @@ async function removeTestObjects(phase) {
 // Leftovers from an earlier run would make the imports refuse, so remove them first.
 await signIn();
 await removeTestObjects('pre-clean');
+// No REST delete for a site form is known, so a form left by an earlier run is replaced instead.
+const formLeftOver = (await siteFormRows()).length > 0;
 
 const transport = new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/dev/index.js')], cwd: root, env: { ...process.env }, stderr: 'inherit' });
 const client = new Client({ name: 'dev-live-test', version: '1.0.0' });
@@ -179,7 +181,7 @@ try {
       .replace(/\bUnitofMeasureCodes\b/g, FORM)
       .replace(new RegExp(`(<Form\\b[^>]*Name="${FORM}"[^>]*?)Scope="\\d+"`), '$1Scope="1"')
       .replace(/<Caption>[^<]*<\/Caption>/, '<Caption>ZZ MCP test form</Caption>');
-    await step('import cloned form', 'sldev_import_form', { xml: clone }, (d) => expect(d.verified?.every((v) => v.saved && v.matches), JSON.stringify(d?.verified)));
+    await step('import cloned form', 'sldev_import_form', { xml: clone, replace: formLeftOver }, (d) => expect(d.verified?.every((v) => v.saved && v.matches), JSON.stringify(d?.verified)));
     await step('import refuses overwrite', 'sldev_import_form', { xml: clone }, (d, text, r) => expect(r.isError && /already exists/.test(text), 'overwrote without replace'));
     const changed = clone.replace('<Caption>ZZ MCP test form</Caption>', '<Caption>ZZ MCP test form v2</Caption>');
     await step('replace form with backup', 'sldev_import_form', { xml: changed, replace: true }, (d) => expect(d.backups?.length === 1 && d.verified?.[0]?.caption === 'ZZ MCP test form v2', JSON.stringify(d)));
