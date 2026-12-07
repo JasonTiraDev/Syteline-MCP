@@ -74,7 +74,7 @@ Through the ION API gateway, set `SYTELINE_IONAPI_FILE` instead of the user name
 
 `scripts/dev-live-test.mjs` runs every tool against a sandbox, including the form, extension class and report loops, with `ZZ_MCP_` test objects, and removes the test assembly before and after.
 
-Last run (2026-12-07, JTDEMO_DALS, SDK 2026.10.01.12): 24 of 25 steps passed. The one failure was the first form import, because the test form from an earlier run was still there; the script now replaces a leftover form instead.
+Last run (2026-12-07, JTDEMO_DALS, SDK 2026.10.01.12): all 26 steps passed, and the cleanup left no `ZZ_MCP_` objects behind.
 
 What the runs showed:
 
