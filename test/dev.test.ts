@@ -244,7 +244,7 @@ describe('dev server tools', () => {
     ]);
     const sandbox = await setup(() => json({}), { sandbox: true });
     const all = (await sandbox.client.listTools()).tools.map((t) => t.name);
-    for (const name of ['sldev_import_form', 'sldev_import_idos', 'sldev_build_assembly', 'sldev_refresh_metadata', 'sldev_run_report']) assert.ok(all.includes(name), name);
+    for (const name of ['sldev_import_form', 'sldev_delete_form', 'sldev_import_idos', 'sldev_build_assembly', 'sldev_refresh_metadata', 'sldev_run_report']) assert.ok(all.includes(name), name);
   });
 
   it('exports a form through FormSync and joins the output segments', async () => {
@@ -295,6 +295,30 @@ describe('dev server tools', () => {
     const vendor = await call('sldev_import_form', { xml: site.replace('Scope="1"', 'Scope="0"') });
     assert.match(vendor.text, /Only site-scope forms/);
     assert.equal(api().filter((c) => c.method === 'POST').length, 0);
+  });
+
+  it('deletes a site form through FormSync 4097 after backing it up, and checks it is gone', async () => {
+    const xml = '<Export><Forms><Form Name="ZZ_MCP_Test" Scope="1"><Caption>T</Caption></Form></Forms></Export>';
+    let deleted = false;
+    const { call, api } = await setup((c) => {
+      const clm = c.url.searchParams.get('clm');
+      if (c.url.pathname.endsWith('/update/FormsAndObjects')) {
+        const first = (c.body as { Changes: Array<{ Properties: Array<{ Name: string; Value: string }> }> }).Changes[0]!.Properties.find((p) => p.Name === 'DerProcessInformation')?.Value;
+        if (first === '4097') deleted = true;
+        return json({ Success: true, RefreshItems: [{ Properties: [{ Name: 'DerFieldID', Value: '1' }] }] });
+      }
+      if (clm === 'TreeLoadObjects') return items(deleted ? [] : [{ DerObjectName: 'ZZ_MCP_Test', DerScopeType: '1' }]);
+      if (clm === 'GetErrorMessages') return items([]);
+      if (clm === 'GetUtilitiesOutput') return items([{ DerOutputText: `"${xml}"` }]);
+      if (c.url.pathname.includes('/invoke/')) return json({ Success: true, ReturnValue: '0', Parameters: [''] });
+      return json({ Success: true, Items: [] });
+    }, { sandbox: true });
+    const { data, result } = await call('sldev_delete_form', { form: 'ZZ_MCP_Test' });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal(data!.deleted, true);
+    assert.ok(String(data!.backup).includes('ZZ_MCP_Test'));
+    const codes = api().filter((c) => c.url.pathname.endsWith('/update/FormsAndObjects')).map((c) => (c.body as { Changes: Array<{ Properties: Array<{ Name: string; Value: string }> }> }).Changes[0]!.Properties.find((p) => p.Name === 'DerProcessInformation')?.Value);
+    assert.deepEqual(codes, ['4103', '4097']);
   });
 
   it('shows a method\'s live parameters with an invoke body and its drift from the SDK', async () => {

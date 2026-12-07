@@ -22,6 +22,7 @@ All tools start with `sldev_`. Reading tools are always on. Write tools are on o
 | `sldev_sdk_trace` | Call chain: extension class method, GetService interface, its registration, the implementing class, and whether it is C# or a bounce to a stored procedure | SDK | |
 | `sldev_sdk_diff` | Upgrade impact between two SDK releases: methods added, removed and changed; optionally which of them a deployed assembly calls | SDK, IdoCustomAssemblySources | |
 | `sldev_import_form` | Import FormSync XML as site forms, refuse to overwrite unless asked (then back up first), mark form metadata dirty, export again and compare | FormsAndObjects 4104, TreeLoadObjects, IdoProjects.SetFormsMetadataDirty | sandbox |
+| `sldev_delete_form` | Delete a site form after exporting it as a backup, then check it is gone. Vendor forms are never touched | FormsAndObjects 4097, TreeLoadObjects | sandbox |
 | `sldev_import_idos` | Import native metadata XML for the named IDOs, property classes and assemblies, then read each back | IdoCollections.ImportFromXmlString | sandbox |
 | `sldev_build_assembly` | Replace a source file, check out, BuildFromSource, check in, discard the IDO cache, then read both copies back and say whether production holds the new code | IdoCustomAssemblies, IdoCustomAssemblySources, IdoProjects.DiscardMetadataCache | sandbox |
 | `sldev_refresh_metadata` | Discard the IDO metadata cache (or the farm's), mark form or object metadata dirty | IdoProjects | sandbox |
@@ -81,7 +82,7 @@ What the runs showed:
 - `IdoCustomAssemblyDeleteSp` refuses a checked-out assembly; undo the check-outs first. Deleting the production copy also removes the development row (deleting copy 1 afterwards returns 11).
 - A `BGTaskHistories` row exists from submission; a task is finished only once `CompletionDate` is set.
 - The Workspace's `ReviewBundle` CLM takes a page size from 1 to 200.
-- A site form can be imported and replaced over REST, but no REST delete was found: `AppForms` lists Explorer forms, not form definitions. Remove `ZZ_MCP_UomTest` in Form Designer or FormSync.
+- A site form is deleted with FormSync process 4097 (the call the Developer Workspace's removal uses), now `sldev_delete_form`. `AppForms` lists Explorer forms, not form definitions.
 
 ## Not built yet
 

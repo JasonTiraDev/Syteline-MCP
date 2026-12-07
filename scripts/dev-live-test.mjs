@@ -81,24 +81,18 @@ async function removeTestObjects(phase) {
     note(`${phase}: assembly rows left`, await load('IdoCustomAssemblies', 'AssemblyName,DevelopmentFlag,LockBy', `AssemblyName = '${ASM}'`));
     note(`${phase}: assembly source rows left`, await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`));
   }
-  // The site form: no FormSync delete is known, so try the AppForms IDO for exactly this form name.
+  // The site form: FormSync 4097, as the Developer Workspace removes forms.
   const formRows = await siteFormRows();
   note(`${phase}: site form ${FORM} present`, formRows.length > 0);
   if (formRows.length) {
-    const info = await api('info/AppForms');
-    const names = (info.Properties ?? info.properties ?? []).map((p) => p.Name ?? p.name).filter(Boolean);
-    note(`${phase}: AppForms properties`, names.slice(0, 60));
-    const nameProp = ['Name', 'FormName'].find((n) => names.includes(n));
-    if (nameProp) {
-      const scopeProps = names.filter((n) => /Scope/i.test(n));
-      const found = await load('AppForms', [nameProp, ...scopeProps].join(','), `${nameProp} = '${FORM}'`);
-      note(`${phase}: AppForms rows for ${FORM}`, found);
-      const mine = found.filter((r) => r[nameProp] === FORM);
-      if (mine.length && mine.length === found.length) {
-        const res = await api('update/AppForms?refresh=false', { method: 'POST', body: JSON.stringify({ IDOName: 'AppForms', RefreshAfterSave: false, Changes: mine.map((r) => ({ Action: 4, ItemId: r._ItemId, UpdateLocking: 0, Properties: [] })) }) });
-        note(`${phase}: delete ${FORM} through AppForms`, res);
-      }
-    }
+    const session = crypto.randomUUID();
+    const row = (v) => ({ Action: 1, Properties: Object.entries(v).map(([Name, x]) => ({ Name, Value: String(x), Modified: true })) });
+    const res = await api('update/FormsAndObjects?refresh=true', { method: 'POST', body: JSON.stringify({ Changes: [
+      row({ DerProcessInformation: 4097, DerMessage: session, DerObjectName: cfg, DerScopeNameStr: cfg, DerTargetExists: 0, DerFieldID: '', DerObjectType: '' }),
+      row({ DerObjectName: FORM, DerObjectType: 1, DerScopeType: 1, DerScopeNameStr: '', DerFieldID: 1, DerTargetExists: 'False' })
+    ] }) });
+    const q = new URLSearchParams({ properties: 'DerMessage,DerMessageIcon', clm: 'GetErrorMessages', clmParam: session, recordCap: '0', readOnly: 'true' });
+    note(`${phase}: FormSync 4097 delete of ${FORM}`, { success: res.Success, messages: (await api(`load/FormsAndObjects?${q}`)).Items });
     note(`${phase}: site form still there`, (await siteFormRows()).length > 0);
   }
 }
@@ -186,6 +180,7 @@ try {
     const changed = clone.replace('<Caption>ZZ MCP test form</Caption>', '<Caption>ZZ MCP test form v2</Caption>');
     await step('replace form with backup', 'sldev_import_form', { xml: changed, replace: true }, (d) => expect(d.backups?.length === 1 && d.verified?.[0]?.caption === 'ZZ MCP test form v2', JSON.stringify(d)));
     await step('read site form back', 'sldev_export_form', { form: FORM, scope: 'site' }, (d) => expect(d.caption === 'ZZ MCP test form v2', d.caption));
+    await step('delete site form with backup', 'sldev_delete_form', { form: FORM }, (d) => expect(d.deleted === true && Boolean(d.backup), JSON.stringify(d)));
   }
 
   // Extension class loop: export a lab assembly, import a renamed copy, change it, build, check in, reload.

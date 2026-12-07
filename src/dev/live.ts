@@ -166,3 +166,19 @@ export function developerUser(client: SytelineClient): string {
 
 export { quote, normalizeItems };
 export type { Row };
+
+/**
+ * Deletes a site-scope form through FormSync (DerProcessInformation 4097), the call the Developer
+ * Workspace's removal uses (LifecycleManager.RemoveObject): a command row plus one selection row.
+ */
+export async function deleteSiteForm(client: SytelineClient, name: string): Promise<FormSyncMessage[]> {
+  const config = client.config.configName;
+  const session = randomUUID();
+  const head = { DerProcessInformation: 4097, DerMessage: session, DerObjectName: config, DerScopeNameStr: config, DerTargetExists: 0, DerFieldID: '', DerObjectType: '' };
+  const selection = { DerObjectName: name, DerObjectType: 1, DerScopeType: SCOPES.site, DerScopeNameStr: '', DerFieldID: 1, DerTargetExists: 'False' };
+  await client.json('update/FormsAndObjects', { method: 'POST', query: { refresh: true }, json: { Changes: [formSyncRow(head), formSyncRow(selection)] } });
+  const messages = await formSyncMessages(client, session);
+  const failed = formSyncFailed(messages);
+  if (failed.length) throw new SytelineError(`FormSync could not delete ${name}: ${failed.map((m) => m.message).join(' | ')}`);
+  return messages;
+}

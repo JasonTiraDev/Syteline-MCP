@@ -2,7 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { SytelineClient } from '../../syteline/client.js';
 import { confirmWrite, fail, guarded, ok } from '../../tools/common.js';
-import { exportForm, formsIn, importForms, invoke, SCOPES, siteFormExists } from '../live.js';
+import { deleteSiteForm, exportForm, formsIn, importForms, invoke, SCOPES, siteFormExists } from '../live.js';
 import { stamped, type Workdir } from '../workdir.js';
 
 const READ_ONLY = { readOnlyHint: true, openWorldHint: false } as const;
@@ -125,6 +125,34 @@ export function registerFormTools(server: McpServer, client: SytelineClient, wor
       const failed = verified.filter((v) => !v.saved || !v.matches);
       const result = { config: client.config.configName, imported: forms.map((f) => f.name), replaced: existing, backups, verified, refreshed, messages: messages.map((m) => m.message).filter(Boolean) };
       return failed.length ? { ...fail(`FormSync finished, but the readback does not match for ${failed.map((v) => v.form).join(', ')}: ${JSON.stringify(failed)}`), structuredContent: result } : ok(result);
+    })
+  );
+
+  server.registerTool(
+    'sldev_delete_form',
+    {
+      title: 'Delete a site form from the sandbox',
+      description: [
+        'Delete a site-scope form (a customization or a form you created) through FormSync process 4097, after exporting it to the work folder as a backup. Vendor forms are never touched: deleting the site copy of a vendor form puts the vendor version back. Only on configurations listed in SYTELINE_DEV_SANDBOX.',
+        'To bring a deleted form back, import its backup with sldev_import_form.'
+      ].join('\n'),
+      inputSchema: z.object({
+        form: formName,
+        refreshCache: z.boolean().optional().describe('Mark forms metadata dirty afterwards. Default true.')
+      }),
+      annotations: WRITES
+    },
+    guarded(client, 'sldev_delete_form', async ({ form, refreshCache = true }, ctx) => {
+      if (!(await siteFormExists(client, form))) return fail(`There is no site-scope form ${form} in ${client.config.configName}.`);
+      const pending = confirmWrite(server, client.config.confirmWrites, ctx, `Delete the site form ${form} from ${client.config.configName}?`);
+      if (pending) return pending;
+      const { xml: before } = await exportForm(client, form, SCOPES.site);
+      const backup = await workdir.write(`backups/${stamped(form, '.xml')}`, before);
+      const messages = await deleteSiteForm(client, form);
+      const refreshed = refreshCache ? await refreshCaches(client, ['forms']) : [];
+      const stillThere = await siteFormExists(client, form);
+      const result = { config: client.config.configName, form, deleted: !stillThere, backup, refreshed, messages: messages.map((m) => m.message).filter(Boolean) };
+      return stillThere ? { ...fail(`FormSync reported success, but ${form} is still listed at site scope. The backup is at ${backup}.`), structuredContent: result } : ok(result);
     })
   );
 
