@@ -5,7 +5,8 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "syteline-mcp-server": "./dist/index.js"
+    "syteline-mcp-server": "./dist/index.js",
+    "syteline-dev-mcp-server": "./dist/dev/index.js"
   },
   "files": [
     "dist",
@@ -22,7 +23,10 @@
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
     "bundle": "sh scripts/pack-bundle.sh",
     "check-version": "node scripts/check-version.mjs",
-    "eval": "node scripts/eval.mjs"
+    "eval": "node scripts/eval.mjs",
+    "start:dev": "node dist/dev/index.js",
+    "dev:dev": "tsx src/dev/index.ts",
+    "inspect:dev": "npx @modelcontextprotocol/inspector node dist/dev/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
