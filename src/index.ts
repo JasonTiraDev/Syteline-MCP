@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadConfig, plainHttpWarning, type SytelineConfig } from './config.js';
 import { createServer, SERVER_NAME, SERVER_VERSION } from './server.js';
+import { initDiscoveredTools } from './discovered.js';
 import { SytelineClient } from './syteline/client.js';
 import { log } from './log.js';
 import { createAuditSink } from './audit.js';
@@ -78,6 +79,8 @@ if (httpOptions) {
     }
     return found;
   };
+  // Customer tools from the registry; read with the service login when there is one.
+  await initDiscoveredTools(process.env, serviceClient);
   const handler = createHttpHandler(config, httpOptions, { pool, serviceClient, configForProfile, audit });
   const served = await serveHttp(handler, httpOptions);
   if (httpOptions.oauth?.syteline === 'exchange') {
@@ -97,6 +100,7 @@ if (httpOptions) {
 } else {
   // One client for the process so every connection shares the cached session token.
   const client = ionClient ?? new SytelineClient(config, globalThis.fetch, { audit });
+  await initDiscoveredTools(process.env, client);
   const handle = serveStdio(() => createServer(config, { client }));
   close = async () => {
     await handle.close();

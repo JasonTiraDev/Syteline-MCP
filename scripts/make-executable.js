@@ -10,12 +10,12 @@ const __dirname = dirname(__filename);
 
 async function makeExecutable() {
   try {
+    const filePath = join(__dirname, '..', 'dist', 'index.js');
+    
     // Only run chmod on Unix-like systems (macOS, Linux)
     if (process.platform !== 'win32') {
-      for (const entry of [['index.js'], ['dev', 'index.js']]) {
-        await chmod(join(__dirname, '..', 'dist', ...entry), 0o755);
-      }
-      console.log('Made dist/index.js and dist/dev/index.js executable');
+      await chmod(filePath, 0o755);
+      console.log('Made dist/index.js executable');
     } else {
       console.log('Skipping chmod on Windows - not needed');
     }

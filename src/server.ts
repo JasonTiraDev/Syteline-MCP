@@ -10,6 +10,7 @@ import { registerTaskTools } from './tools/tasks.js';
 import { registerInsightTools } from './tools/insights.js';
 import { registerResources } from './resources.js';
 import { registerPrompts } from './prompts.js';
+import { discoveredTools, registerDiscoveredTools } from './discovered.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
 export const SERVER_VERSION = '2.9.0';
@@ -76,6 +77,7 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
   registerFileTools(server, client, { includeWrites: !config.readOnly });
   registerTaskTools(server, client, { includeSubmit: !config.readOnly });
   if (!config.readOnly) registerWriteTools(server, client);
+  registerDiscoveredTools(server, client, discoveredTools());
   registerResources(server, client);
   registerPrompts(server, client);
 

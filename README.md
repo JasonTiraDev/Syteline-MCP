@@ -5,7 +5,6 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 - **Answers, not just tables.** "Where is order 3971?", "Can we ship 50 FA-20000 this week?" and "What's late for Gilmore?" are each one tool call, with SyteLine's quirks (right-justified keys, line statuses, item-level job allocations) handled for you. Generic tools cover every other IDO, method, event and attached document.
 - **Each person acts as themselves.** Over HTTP, users sign in with their own SyteLine login, or Infor API Gateway / ION API passes their OAuth token through, so SyteLine's own permissions apply and changes carry their name.
 - **Safe to hand write access to.** Read-only mode, role profiles, allow and deny lists for IDOs, methods and events, a cap on rows per write, approval before every change, and a JSON-lines audit log of who asked for what.
-- **A developer server too.** `syteline-dev-mcp-server` (same package, second entry point) explains IDOs and methods, exports and imports forms, builds and checks in extension classes, runs reports, and reads the Solution SDK for typed signatures, call chains and upgrade diffs. See [docs/DEV-SERVER.md](docs/DEV-SERVER.md).
 - **Runs anywhere.** Claude Desktop extension, Docker, or from source (an npm package for `npx` is set up to publish with the first release; until then, build from source). Speaks the stateless 2026-07-28 MCP protocol and older (2025) clients, over stdio or Streamable HTTP.
 
 ## Tools
@@ -32,6 +31,8 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 | `syteline_upload_document` | Attach a document to a row | write |
 | `syteline_upload_file` | Replace a binary property | write |
 | `syteline_submit_background_task` | Queue a report or utility on the task server (`SLJobQueues.BGTaskSubmitSp`) and return its task number | write |
+
+**Your own methods as tools.** List extension class or stored-procedure methods in a tool registry (a JSON file in `SYTELINE_TOOLS_FILE`, an IDO such as `ue_McpTools` in `SYTELINE_TOOLS_IDO`, or both) and each becomes a typed tool, named as you choose, e.g. `ue_release_credit_hold`. See [Your own methods as tools](#your-own-methods-as-tools).
 
 Read tools are marked read-only so clients can auto-approve them; write tools are marked destructive so clients ask first. Results come back as structured content and as JSON text. Errors come back as `isError` results that say what to fix.
 
@@ -209,6 +210,7 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_LOCK_PROPERTIES` | `customer-service`: customer credit limit and hold, terms, currency | properties that can be read but not changed, as `Name` or `IDO.Name`. Replaces the profile's list (empty lifts it); for an SSO role's profile it only adds |
 | `SYTELINE_DELETE_IDOS` | all; none in `customer-service` and `planner` | IDOs whose rows may be deleted (must also be write IDOs) |
 | `SYTELINE_ALLOW_PERSONAL_DATA` | `false` | `true` lifts the default deny on employee, payroll, bank, EFT and card data for everyone on this server (see below); security IDOs stay denied. To allow it for one role only, map that role to a `+personal` profile |
+| `SYTELINE_TOOLS_FILE`, `SYTELINE_TOOLS_IDO` | | tool registry: a JSON file and/or an IDO listing your own methods to offer as tools (see below) |
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
@@ -275,6 +277,26 @@ One JSON line per tool call:
 
 `outcome` is `ok`, `error`, `denied` (policy), `declined` (the user said no) or `awaiting_approval`. Passwords, tokens and secrets are redacted; file content is replaced by its size; long values are cut to 500 characters.
 
+### Your own methods as tools
+
+Business logic that already lives in SyteLine (an extension class method that releases a credit hold with its own checks, a stored procedure that moves stock in one transaction) is safer to call than to rebuild from raw updates. List those methods in a registry and the server offers each one as a typed tool. Nothing is offered unless it is listed.
+
+```json
+{ "tools": [
+  { "name": "ue_release_credit_hold", "ido": "ue_CreditTools", "method": "ReleaseHoldSp",
+    "description": "Release a customer's credit hold after checking open AR against the limit.",
+    "access": "write", "preview": "Preview", "profiles": ["full"],
+    "parameters": { "CustNum": { "required": true, "description": "Customer number" } } }
+] }
+```
+
+- At startup the server reads each method's parameters from `IdoMethodParameters`, so the tool passes them in the order and direction the deployed method declares. An entry whose method is missing, or whose name is not a plain identifier, is left out and logged.
+- `access` is `read` or `write`; anything not `read` is treated as a write: hidden on read-only servers, limited to `SYTELINE_WRITE_IDOS`, and confirmed when `SYTELINE_CONFIRM_WRITES` is on. A custom load method can still write, so declare `read` only when you know it does not.
+- `preview` names an input that, set to 1, makes the method report what it would change without committing. Such tools preview by default; the model passes `preview: false` to commit.
+- `profiles` limits a tool to some profiles. The IDO allow and deny lists apply as for any other tool.
+- `SYTELINE_TOOLS_IDO` reads the same fields from an IDO (`ToolName`, `IdoName`, `MethodName`, `Description`, `Access`, `Profiles`, `ParameterNotes` as JSON, `PreviewParameter`, `Active`), so the list can ship in an extension bundle with the methods. In HTTP `user` and `oauth` modes it needs the service login to read it at startup.
+- Descriptions come from whoever writes the registry; the model is told to treat them as descriptions, not instructions.
+
 ## Security
 
 What the server does to keep SyteLine and your credentials safe, and what is still open. Report a security problem privately to the maintainer rather than in a public issue.
@@ -317,7 +339,6 @@ The server defaults to the `read-only` profile. Existing setups that write need 
 
 - [Admin guide](docs/ADMIN-GUIDE.md): choosing a sign-in mode and profile, what is blocked and why, granting personal data, and what to check before go-live.
 - [User guide](docs/USER-GUIDE.md): for the people asking the questions. What to ask, what the assistant can't see or change, and what to do when it says no.
-- [Developer server](docs/DEV-SERVER.md): the `sldev_` tools for building on SyteLine: forms, extension classes, reports, metadata and the Solution SDK.
 - [Quickstart](docs/QUICKSTART.md): build it, add it to Claude Desktop or Claude Code, and prompts to try.
 - [Overview](docs/overview.html): a plain-English page about what it does, for sharing.
 - [Showcase](docs/showcase.html): ten SyteLine jobs run live against Infor's demo company.
@@ -329,8 +350,6 @@ npm run dev        # run from source with tsx
 npm test           # in-memory MCP client tests against a mocked SyteLine
 npm run typecheck
 npm run inspect    # MCP Inspector against the built server
-npm run start:dev  # the developer server (dist/dev/index.js)
-node scripts/dev-live-test.mjs   # live test of the developer server against a sandbox (SYTELINE_DEV_SANDBOX)
 npm run bundle     # build syteline-mcp-server.mcpb
 npm run eval       # evaluation cases against a live SyteLine, compared with evals/baseline.json
 node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)

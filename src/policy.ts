@@ -25,6 +25,8 @@ export interface AccessPolicy {
   deleteIdos: Matcher;
   /** A short description for logs and the server instructions, or undefined when nothing is restricted. */
   summary?: string;
+  /** The profile's base name (full, read-only, customer-service...), for tools limited to some profiles. */
+  profile?: string;
 }
 
 export interface Matcher {
@@ -266,6 +268,7 @@ export function loadPolicy(env: NodeJS.ProcessEnv, maxWriteRows: number, options
     sensitive ? 'personal and bank data allowed' : ''
   ].filter(Boolean);
   policy.summary = parts.length ? parts.join('; ') : undefined;
+  policy.profile = profileName;
   return policy;
 }
 
