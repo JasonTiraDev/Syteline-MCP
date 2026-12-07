@@ -234,9 +234,11 @@ describe('dev server tools', () => {
       'sldev_bundles',
       'sldev_export_form',
       'sldev_export_idos',
+      'sldev_export_mod',
       'sldev_find_idos',
       'sldev_ido_metadata',
       'sldev_method_signature',
+      'sldev_plan_move',
       'sldev_sdk_diff',
       'sldev_sdk_method',
       'sldev_sdk_trace',
@@ -244,7 +246,7 @@ describe('dev server tools', () => {
     ]);
     const sandbox = await setup(() => json({}), { sandbox: true });
     const all = (await sandbox.client.listTools()).tools.map((t) => t.name);
-    for (const name of ['sldev_import_form', 'sldev_delete_form', 'sldev_import_idos', 'sldev_build_assembly', 'sldev_refresh_metadata', 'sldev_run_report']) assert.ok(all.includes(name), name);
+    for (const name of ['sldev_import_form', 'sldev_delete_form', 'sldev_import_mod', 'sldev_import_idos', 'sldev_build_assembly', 'sldev_refresh_metadata', 'sldev_run_report']) assert.ok(all.includes(name), name);
   });
 
   it('exports a form through FormSync and joins the output segments', async () => {

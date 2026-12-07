@@ -182,3 +182,75 @@ export async function deleteSiteForm(client: SytelineClient, name: string): Prom
   if (failed.length) throw new SytelineError(`FormSync could not delete ${name}: ${failed.map((m) => m.message).join(' | ')}`);
   return messages;
 }
+
+/** FormSync object type codes (DerObjectType), from Mongoose's ObjectType enum. */
+export const FORMSYNC_TYPES = { form: 1, validator: 5, script: 6, string: 7, menu: 8, propertyClassExtension: 9, componentClass: 13, webElement: 18 } as const;
+export type FormSyncKind = keyof typeof FORMSYNC_TYPES;
+export interface FormSyncObject {
+  kind: FormSyncKind;
+  name: string;
+  /** 0 vendor, 1 site. */
+  scope: number;
+}
+const ELEMENT_OF: Record<FormSyncKind, string> = { form: 'Form', validator: 'Validator', script: 'Script', string: 'String', menu: 'Menu', propertyClassExtension: 'PropertyClassExtension', componentClass: 'ComponentClass', webElement: 'WebUserControlElement' };
+const KIND_OF_SECTION = Object.fromEntries(Object.entries(FORMSYNC_TYPES).map(([k, v]) => [String(v), k as FormSyncKind]));
+
+export interface FormSyncEntry extends FormSyncObject {
+  /** The object's own XML element, for reference scanning and hashing. */
+  body: string;
+}
+
+/** Every object in a FormSync export, by section (Forms Type="1", Strings Type="7", ...). */
+export function formSyncObjectsIn(xml: string): FormSyncEntry[] {
+  const found: FormSyncEntry[] = [];
+  for (const section of xml.matchAll(/<(\w+) Type="(\d+)">([\s\S]*?)\n {3}<\/\1>/g)) {
+    const kind = KIND_OF_SECTION[section[2]!];
+    if (!kind) continue;
+    const element = ELEMENT_OF[kind];
+    // Objects sit one level in (6 spaces); nested elements of the same name (a String's text) are deeper.
+    for (const m of section[3]!.matchAll(new RegExp(`\\n {6}<${element} Name="([^"]*)" Scope="(\\d+)"[^>]*>([\\s\\S]*?)\\n {6}</${element}>`, 'g'))) {
+      found.push({ kind, name: decodeXml(m[1]!), scope: Number(m[2]), body: m[0] });
+    }
+    for (const m of section[3]!.matchAll(new RegExp(`\\n {6}<${element} Name="([^"]*)" Scope="(\\d+)"[^>]*/>`, 'g'))) found.push({ kind, name: decodeXml(m[1]!), scope: Number(m[2]), body: m[0] });
+  }
+  return found;
+}
+
+/** Exports several FormSync objects of any type in one session. Missing objects are simply absent from the XML. */
+export async function exportObjects(client: SytelineClient, objects: FormSyncObject[]): Promise<{ xml: string; found: FormSyncEntry[]; messages: FormSyncMessage[] }> {
+  if (!objects.length) return { xml: '', found: [], messages: [] };
+  const config = client.config.configName;
+  const session = randomUUID();
+  const changes = [formSyncRow({ DerProcessInformation: 4103, DerObjectName: config, DerScopeNameStr: config, DerTargetExists: 0, DerFieldID: '', DerObjectType: '', DerMessage: session })];
+  for (const o of objects) changes.push(formSyncRow({ DerObjectName: o.name, DerObjectType: FORMSYNC_TYPES[o.kind], DerScopeType: o.scope, DerScopeNameStr: '', DerTargetExists: 'False', DerFieldID: 0 }));
+  const result = await client.json<{ RefreshItems?: Array<{ Properties?: Array<{ Name: string; Value: unknown }> }> }>('update/FormsAndObjects', { method: 'POST', query: { refresh: true }, json: { Changes: changes } });
+  const messages = await formSyncMessages(client, session);
+  const segments = Number(result.RefreshItems?.[0]?.Properties?.find((p) => p.Name === 'DerFieldID')?.Value ?? 0);
+  const fragments: string[] = [];
+  for (let segment = 0; segment < segments; segment++) {
+    for (const r of await clmRows(client, 'FormsAndObjects', ['DerOutputText'], 'GetUtilitiesOutput', `${session},${segment}`)) fragments.push(String(r.DerOutputText ?? '').slice(1, -1));
+  }
+  const xml = fragments.join('').replace(/^﻿/, '');
+  return { xml, found: formSyncObjectsIn(xml), messages };
+}
+
+/**
+ * Imports FormSync XML holding objects of any type (4104), one selection row per object, at the scope
+ * given. A string's selection row names its string table in DerTertiaryObjectName; a form's leaves it empty.
+ */
+export async function importObjects(client: SytelineClient, xml: string, objects: Array<FormSyncObject & { stringTable?: string }>): Promise<FormSyncMessage[]> {
+  const config = client.config.configName;
+  const session = randomUUID();
+  const changes = [];
+  for (let pos = 0; pos < xml.length; pos += 800) {
+    changes.push(formSyncRow({ DerProcessInformation: 4104, DerMessage: session, DerSecondaryObjectName: config, DerObjectName: '', DerExplanation: `@${xml.slice(pos, pos + 800)}@` }));
+  }
+  for (const o of objects) {
+    changes.push(formSyncRow({ DerObjectName: o.name, DerObjectType: FORMSYNC_TYPES[o.kind], DerScopeType: o.scope, DerScopeNameStr: '', DerTertiaryObjectName: o.kind === 'string' ? (o.stringTable ?? 'Strings') : '' }));
+  }
+  await client.json('update/FormsAndObjects', { method: 'POST', query: { refresh: true }, json: { Changes: changes } });
+  const messages = await formSyncMessages(client, session);
+  const failed = formSyncFailed(messages);
+  if (failed.length) throw new SytelineError(`FormSync did not import everything: ${failed.map((m) => m.message).join(' | ')}`);
+  return messages;
+}
