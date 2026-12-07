@@ -71,6 +71,12 @@ describe('mod move: reading references', () => {
     for (const want of ['string sZZTitle', 'string sZZColor', 'string mZZFailed', 'validator GreaterThan0', 'validator ue_ZZCheck', 'menu StdDefault', 'ido ue_ZZItems', 'form Items']) assert.ok(refs.includes(want), `${want} in ${refs.join(', ')}`);
   });
 
+  it('reads the IDOs behind form data source variables', () => {
+    const body = '<Variable Name="fds_SC2">\n   <Value>OBJECT2( ue_AGS_Results.ue_AGS_LoadResults( V(p) RECORDCAP(0) ) )</Value>\n</Variable>';
+    const refs = formSyncReferences(body, 'form F').filter((r) => r.kind === 'ido');
+    assert.deepEqual(refs.map((r) => `${r.name} ${r.soft}`), ['ue_AGS_Results true', 'ue_AGS_LoadResults true']);
+  });
+
   it('finds IDOs, events and SQL in extension class source', () => {
     const refs = codeReferences('var r = Context.Commands.LoadCollection("SLItems", props, f); FireEvent("ue_ZZShipped"); cmd.CommandText = "ue_ZZCalcSp"; // CREATE TABLE dbo.ue_ZZLog', 'assembly A').map((r) => `${r.kind} ${r.name}`);
     assert.deepEqual(refs.sort(), ['event ue_ZZShipped', 'ido SLItems', 'storedProcedure ue_ZZCalcSp', 'table ue_ZZLog']);

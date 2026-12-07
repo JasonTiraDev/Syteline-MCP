@@ -30,6 +30,8 @@ export interface Reference {
   kind: ModKind;
   name: string;
   why: string;
+  /** A guess from a name in text: dropped quietly when no such object exists. */
+  soft?: boolean;
 }
 
 const FORMSYNC_KINDS = new Set<ModKind>(Object.keys(FORMSYNC_TYPES) as FormSyncKind[]);
@@ -40,9 +42,9 @@ export const IMPORT_ORDER: ModKind[] = ['uetClass', 'table', 'storedProcedure', 
 
 const decode = (s: string) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 const STRING_ID = /^[sfm][A-Z0-9&][^\s(),=]*$/;
-const add = (out: Reference[], kind: ModKind, name: string | undefined, why: string) => {
+const add = (out: Reference[], kind: ModKind, name: string | undefined, why: string, soft = false) => {
   const n = name?.trim();
-  if (n && /^[\w&/.\- ]{1,128}$/.test(n)) out.push({ kind, name: n, why });
+  if (n && /^[\w&/.\- ]{1,128}$/.test(n)) out.push({ kind, name: n, why, ...(soft ? { soft } : {}) });
 };
 /** The string IDs in a caption-like value: sFoo, FORMAT(sFoo), or nothing for literal text. */
 function stringsIn(value: string): string[] {
@@ -75,6 +77,13 @@ export function formSyncReferences(body: string, owner: string): Reference[] {
       const call = /^\s*(?:\w+\.)?([A-Za-z]\w*)\.(\w+)\s*\(/.exec(response);
       if (call) add(out, 'ido', call[1], `${owner} calls ${call[1]}.${call[2]}`);
     } else if (type === '3' || type === '6' || type === '7') add(out, 'form', /^\s*(\w+)/.exec(response)?.[1], `Opened by ${owner}`);
+  }
+  // Data source specs in form variables (fds_*): "Ido.LoadMethod( ... )", "OBJECT2( Ido.Method(...) )", "Server.Ido( ... )".
+  for (const m of body.matchAll(/<Variable Name="fds\w*"[^>]*>[\s\S]*?<\/Variable>|<Variable>\s*<Name>fds\w*<\/Name>[\s\S]*?<\/Variable>/g)) {
+    for (const call of decode(m[0]).matchAll(/\b([A-Za-z]\w*)\.([A-Za-z]\w*)\s*\(/g)) {
+      add(out, 'ido', call[1], `Data source of ${owner}`, true);
+      add(out, 'ido', call[2], `Data source of ${owner}`, true);
+    }
   }
   for (const m of body.matchAll(/METADATA\(\)([^)<\s]+)/g)) add(out, 'webElement', m[1], `Web element used by ${owner}`);
   for (const m of body.matchAll(/CallGlobalScript\(\s*"(\w+)"/g)) add(out, 'script', m[1], `Global script called by ${owner}`);
@@ -157,7 +166,7 @@ export async function planMove(client: SytelineClient, roots: Array<{ kind: ModK
       for (const r of fsRefs) {
         const entry = at(site.found, r) ?? at(vendor.found, r);
         if (!entry) {
-          record(r.kind, r.name, custom(r.name) ? 'review' : 'prerequisite', custom(r.name) ? `${r.why}; not found at site or vendor scope` : r.why);
+          if (!r.soft) record(r.kind, r.name, custom(r.name) ? 'review' : 'prerequisite', custom(r.name) ? `${r.why}; not found at site or vendor scope` : r.why);
           continue;
         }
         if (entry.scope === 0 && !custom(r.name) && !roots.some((x) => x.kind === r.kind && x.name.toLowerCase() === r.name.toLowerCase())) {
@@ -168,6 +177,11 @@ export async function planMove(client: SytelineClient, roots: Array<{ kind: ModK
         if (entry.kind === 'string') item.detail = { table: /<TableName>([^<]*)<\/TableName>/.exec(entry.body)?.[1] ?? 'Strings' };
         formSync.push(entry);
         for (const ref of formSyncReferences(entry.body, `${entry.kind} ${entry.name}`)) pending.push(ref);
+        // Any custom-prefixed name in the object (scripts, variables) may be an IDO or a form it uses.
+        for (const t of new Set([...entry.body.matchAll(/\b([A-Za-z]\w*)\b/g)].map((m) => m[1]!).filter((n) => custom(n) && n.toLowerCase() !== entry.name.toLowerCase()))) {
+          pending.push({ kind: 'ido', name: t, why: `Named in ${entry.kind} ${entry.name}`, soft: true });
+          if (entry.kind === 'form') pending.push({ kind: 'form', name: t, why: `Named in form ${entry.name}`, soft: true });
+        }
         for (const m of entry.body.matchAll(/<DataSource>object\.(\w+)<\/DataSource>/g)) if (/^uf_/i.test(m[1]!)) usedUetColumns.add(m[1]!.toLowerCase());
       }
     }
@@ -175,7 +189,7 @@ export async function planMove(client: SytelineClient, roots: Array<{ kind: ModK
       if (r.kind === 'ido') {
         const [row] = await rows(client, 'IdoCollections', ['CollectionName', 'ServerName', 'CustomAssemblyName', 'Extends', 'ExtClassName'], `CollectionName = ${quote(r.name)} AND DevelopmentFlag = 0`, { max: 1 });
         if (!row) {
-          record('ido', r.name, 'review', `${r.why}; no checked-in IDO by that name`);
+          if (!r.soft) record('ido', r.name, 'review', `${r.why}; no checked-in IDO by that name`);
           continue;
         }
         const name = trim(row.CollectionName);
