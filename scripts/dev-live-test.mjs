@@ -59,7 +59,13 @@ const note = (what, value) => {
   save();
 };
 const user = process.env.SYTELINE_DEV_USER || process.env.SYTELINE_USERNAME;
-const siteFormRows = () => load('FormsAndObjects', 'DerObjectName', '', { clm: 'TreeLoadObjects', clmParam: `CONFIG,CONFIG,1,1,1,${FORM},Form,Site`, readOnly: 'true' });
+const siteFormRows = async () => {
+  // Same call as the server's siteFormExists: the configuration name, no filter, every row.
+  const q = new URLSearchParams({ properties: 'DerObjectName,DerScopeType', clm: 'TreeLoadObjects', clmParam: `${cfg},${cfg},1,1,1,${FORM},Form,Site`, recordCap: '0', readOnly: 'true' });
+  const b = await api(`load/FormsAndObjects?${q}`);
+  const found = (b.Items ?? []).map((it) => (Array.isArray(it) ? Object.fromEntries(it.map((p) => [p.Name, p.Value])) : it));
+  return found.filter((r) => String(r.DerObjectName ?? '').trim() === FORM);
+};
 
 /** Removes every ZZ_MCP test object: undo check-outs, delete source rows and both assembly copies, then the site form. */
 async function removeTestObjects(phase) {
@@ -76,7 +82,9 @@ async function removeTestObjects(phase) {
     note(`${phase}: assembly source rows left`, await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`));
   }
   // The site form: no FormSync delete is known, so try the AppForms IDO for exactly this form name.
-  if ((await siteFormRows()).length) {
+  const formRows = await siteFormRows();
+  note(`${phase}: site form ${FORM} present`, formRows.length > 0);
+  if (formRows.length) {
     const info = await api('info/AppForms');
     const names = (info.Properties ?? info.properties ?? []).map((p) => p.Name ?? p.name).filter(Boolean);
     note(`${phase}: AppForms properties`, names.slice(0, 60));
