@@ -13,10 +13,13 @@ const HISTORY_PROPS = ['TaskNumber', 'TaskName', 'TaskDescription', 'TaskTypeCod
 
 /** A task by number: finished (BGTaskHistories) or still queued or running (ActiveBGTasks). */
 async function taskByNumber(client: SytelineClient, taskNumber: number) {
-  const done = await rows(client, 'BGTaskHistories', HISTORY_PROPS, `TaskNumber = ${taskNumber}`, { max: 1 });
+  // A history row is written when the task is submitted; it is finished only once CompletionDate is set.
+  const history = await rows(client, 'BGTaskHistories', HISTORY_PROPS, `TaskNumber = ${taskNumber}`, { max: 1 });
+  const done = history.filter((r) => trim(r.CompletionDate) !== '');
   if (done[0]) return { ...describeTask(done[0], true), taskParm: trim(done[0].TaskParm) || undefined, server: trim(done[0].TaskServerName) || undefined, finished: true };
   const active = await rows(client, 'ActiveBGTasks', ACTIVE_PROPS, `TaskNumber = ${taskNumber}`, { max: 1 });
   if (active[0]) return { ...describeTask(active[0], false), finished: false };
+  if (history[0]) return { ...describeTask(history[0], false), taskParm: trim(history[0].TaskParm) || undefined, finished: false };
   return undefined;
 }
 

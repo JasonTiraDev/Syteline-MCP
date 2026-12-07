@@ -54,7 +54,7 @@ export function registerBundleTools(server: McpServer, client: SytelineClient): 
         } else {
           const info = await describeIdo(client, WORKSPACE_BUNDLES_IDO);
           const props = info.properties.map((p) => p.name).filter((n) => !/^(UDF|_)/.test(n));
-          const reviewed = await clmRows(client, WORKSPACE_BUNDLES_IDO, props, 'ReviewBundle', bundle);
+          const reviewed = await clmRows(client, WORKSPACE_BUNDLES_IDO, props, 'ReviewBundle', bundle, 200); // the CLM refuses a page size outside 1-200
           workspaceReview = reviewed.map((r) => Object.fromEntries(Object.entries(r).filter(([k, v]) => !k.startsWith('_') && v !== null && v !== '')));
         }
       }

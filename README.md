@@ -5,6 +5,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 - **Answers, not just tables.** "Where is order 3971?", "Can we ship 50 FA-20000 this week?" and "What's late for Gilmore?" are each one tool call, with SyteLine's quirks (right-justified keys, line statuses, item-level job allocations) handled for you. Generic tools cover every other IDO, method, event and attached document.
 - **Each person acts as themselves.** Over HTTP, users sign in with their own SyteLine login, or Infor API Gateway / ION API passes their OAuth token through, so SyteLine's own permissions apply and changes carry their name.
 - **Safe to hand write access to.** Read-only mode, role profiles, allow and deny lists for IDOs, methods and events, a cap on rows per write, approval before every change, and a JSON-lines audit log of who asked for what.
+- **A developer server too.** `syteline-dev-mcp-server` (same package, second entry point) explains IDOs and methods, exports and imports forms, builds and checks in extension classes, runs reports, and reads the Solution SDK for typed signatures, call chains and upgrade diffs. See [docs/DEV-SERVER.md](docs/DEV-SERVER.md).
 - **Runs anywhere.** Claude Desktop extension, Docker, or from source (an npm package for `npx` is set up to publish with the first release; until then, build from source). Speaks the stateless 2026-07-28 MCP protocol and older (2025) clients, over stdio or Streamable HTTP.
 
 ## Tools
@@ -316,6 +317,7 @@ The server defaults to the `read-only` profile. Existing setups that write need 
 
 - [Admin guide](docs/ADMIN-GUIDE.md): choosing a sign-in mode and profile, what is blocked and why, granting personal data, and what to check before go-live.
 - [User guide](docs/USER-GUIDE.md): for the people asking the questions. What to ask, what the assistant can't see or change, and what to do when it says no.
+- [Developer server](docs/DEV-SERVER.md): the `sldev_` tools for building on SyteLine: forms, extension classes, reports, metadata and the Solution SDK.
 - [Quickstart](docs/QUICKSTART.md): build it, add it to Claude Desktop or Claude Code, and prompts to try.
 - [Overview](docs/overview.html): a plain-English page about what it does, for sharing.
 - [Showcase](docs/showcase.html): ten SyteLine jobs run live against Infor's demo company.
@@ -327,6 +329,8 @@ npm run dev        # run from source with tsx
 npm test           # in-memory MCP client tests against a mocked SyteLine
 npm run typecheck
 npm run inspect    # MCP Inspector against the built server
+npm run start:dev  # the developer server (dist/dev/index.js)
+node scripts/dev-live-test.mjs   # live test of the developer server against a sandbox (SYTELINE_DEV_SANDBOX)
 npm run bundle     # build syteline-mcp-server.mcpb
 npm run eval       # evaluation cases against a live SyteLine, compared with evals/baseline.json
 node scripts/call-tools.mjs syteline_list_configurations   # call tools on the built server (also takes a plan.json)

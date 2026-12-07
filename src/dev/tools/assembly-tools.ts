@@ -55,8 +55,10 @@ function driftOf(sources: Array<{ copy: string; file: string; sha256: string }>)
 export async function assemblySourceText(client: SytelineClient, name: string): Promise<string> {
   const state = await assemblyState(client, name);
   const prod = state.sources.filter((s) => s.copy === 'production');
-  if (!prod.length) throw new SytelineError(`The tenant has no production source for the assembly ${name}.`);
-  return prod.map((s) => s.code).join('\n');
+  // An assembly that was only ever checked out (never checked in) has a development copy alone.
+  const chosen = prod.length ? prod : state.sources.filter((s) => s.copy === 'development');
+  if (!chosen.length) throw new SytelineError(`The tenant has no source for the assembly ${name}.`);
+  return chosen.map((s) => s.code).join('\n');
 }
 
 export function registerAssemblyTools(server: McpServer, client: SytelineClient, workdir: Workdir, options: { writes: boolean }): void {
@@ -242,6 +244,12 @@ export function registerAssemblyTools(server: McpServer, client: SytelineClient,
         steps.push(`Checked ${assembly} out to ${user}`);
       }
       if (newSource !== undefined) {
+        // Checking out the assembly does not check out its source files (seen live): check out the target file if it has no development copy yet.
+        const devFiles = (await assemblyState(client, assembly)).sources.filter((s) => s.copy === 'development');
+        if (!devFiles.some((s) => s.file.toLowerCase() === target!.toLowerCase())) {
+          await invoke(client, 'IdoCustomAssemblySources', 'IdoCustomAssemblySourceCheckOutSp', [assembly, target!, user, '']);
+          steps.push(`Checked ${target} out to ${user}`);
+        }
         // The development copy of the file, loaded for update so its _ItemId is current.
         const loaded = await client.json<{ Items?: unknown }>('load/IdoCustomAssemblySources', {
           query: { properties: 'AssemblyName,FileName,DevelopmentFlag', filter: `AssemblyName = ${quote(assembly)} AND FileName = ${quote(target!)} AND DevelopmentFlag = 1`, recordCap: 1 }
@@ -269,6 +277,12 @@ export function registerAssemblyTools(server: McpServer, client: SytelineClient,
       }
       steps.push('BuildFromSource returned 0');
       if (checkIn) {
+        // Source files are checked in on their own, before the assembly.
+        const devSources = (await assemblyState(client, assembly)).sources.filter((s) => s.copy === 'development');
+        for (const s of devSources) {
+          await invoke(client, 'IdoCustomAssemblySources', 'IdoCustomAssemblySourceCheckInSp', [assembly, s.file, user]);
+          steps.push(`Checked ${s.file} in`);
+        }
         await invoke(client, 'IdoCustomAssemblies', 'IdoCustomAssemblyCheckInSp', [assembly, user]);
         steps.push('Checked the assembly in');
       }

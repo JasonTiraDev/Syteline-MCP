@@ -343,6 +343,57 @@ describe('dev server tools', () => {
     assert.deepEqual(data!.drift, []);
   });
 
+  it('changes a source file: checks out the assembly and the file, saves, builds, checks both in', async () => {
+    const oldCode = 'class A {}';
+    const newCode = 'class A { int x; }';
+    let asmOut = false;
+    let fileOut = false;
+    let saved = oldCode;
+    let checkedIn = false;
+    const { call, api } = await setup((c) => {
+      const tail = c.url.pathname.split('/').slice(-2).join('/');
+      const method = c.url.searchParams.get('method');
+      if (tail === 'load/IdoCustomAssemblies') {
+        const rows = [{ AssemblyName: 'ZZ_MCP_Asm', DevelopmentFlag: '0' }];
+        if (asmOut && !checkedIn) rows.push({ AssemblyName: 'ZZ_MCP_Asm', DevelopmentFlag: '1', LockBy: 'sa' } as never);
+        return items(rows);
+      }
+      if (tail === 'load/IdoCustomAssemblySources') {
+        const prod = { AssemblyName: 'ZZ_MCP_Asm', FileName: 'a.cs', DevelopmentFlag: '0', SourceCode: checkedIn ? saved : oldCode, _ItemId: 'p1' };
+        const dev = { AssemblyName: 'ZZ_MCP_Asm', FileName: 'a.cs', DevelopmentFlag: '1', SourceCode: saved, _ItemId: 'd1' };
+        const all = fileOut && !checkedIn ? [prod, dev] : [prod];
+        return items((c.url.searchParams.get('filter') ?? '').includes('DevelopmentFlag = 1') ? all.filter((r) => r.DevelopmentFlag === '1') : all);
+      }
+      if (tail === 'update/IdoCustomAssemblySources') {
+        saved = newCode;
+        return json({ Success: true });
+      }
+      if (tail.startsWith('invoke/')) {
+        if (method === 'IdoCustomAssemblyCheckOutSp') asmOut = true;
+        if (method === 'IdoCustomAssemblySourceCheckOutSp') fileOut = true;
+        if (method === 'IdoCustomAssemblyCheckInSp') checkedIn = true;
+        return json({ Success: true, ReturnValue: '0', Parameters: [] });
+      }
+      return json({ Success: true });
+    }, { sandbox: true });
+    const { data, result } = await call('sldev_build_assembly', { assembly: 'ZZ_MCP_Asm', source: newCode });
+    assert.ok(!result.isError, JSON.stringify(result));
+    const methods = api().filter((c) => c.url.pathname.includes('/invoke/')).map((c) => c.url.searchParams.get('method'));
+    assert.deepEqual(methods, ['IdoCustomAssemblyCheckOutSp', 'IdoCustomAssemblySourceCheckOutSp', 'BuildFromSource', 'IdoCustomAssemblySourceCheckInSp', 'IdoCustomAssemblyCheckInSp', 'DiscardMetadataCache']);
+    assert.equal(data!.productionHasNewCode, true);
+  });
+
+  it('treats a task whose history row has no completion date as not finished', async () => {
+    const { call } = await setup((c) => {
+      const ido = c.url.pathname.split('/').pop();
+      if (ido === 'BGTaskHistories') return items([{ TaskNumber: '398', TaskName: 'ZZ', SubmissionDate: '20261207 10:00:00.000', CompletionDate: '' }]);
+      return items([]);
+    });
+    const { data, result } = await call('sldev_task_history', { taskNumber: 398 });
+    assert.ok(!result.isError, JSON.stringify(result));
+    assert.equal((data!.task as { finished: boolean }).finished, false);
+  });
+
   it('reports the SDK as not configured rather than failing obscurely', async () => {
     const { call } = await setup(() => json({}));
     const { result, text } = await call('sldev_sdk_method', { ido: 'SLItems' });

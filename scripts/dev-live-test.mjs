@@ -3,7 +3,7 @@
 // Drives it over stdio the way an MCP client does, runs every tool, then removes the ZZ_MCP test
 // objects it created with direct REST calls once the server has stopped (one session per user).
 //
-//   SYTELINE_DEV_SANDBOX=JTDEMO_DALS SYTELINE_SDK_PATH=/sdk node scripts/dev-live-test.mjs [report.json]
+//   SYTELINE_DEV_SANDBOX=JTDEMO_DALS SYTELINE_SDK_PATH=/sdk/<release> node scripts/dev-live-test.mjs [report.json]
 //
 // Writes a JSON report (default dev-probe-out/live-report.json). Never prints credentials.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -23,6 +23,81 @@ const save = () => {
   mkdirSync(dirname(reportFile), { recursive: true });
   writeFileSync(reportFile, JSON.stringify(report, null, 1));
 };
+
+// Direct REST, used only while the server is not running (one session per user).
+const base = process.env.SYTELINE_BASE_URL.replace(/\/+$/, '');
+const cfg = process.env.SYTELINE_CONFIG;
+let token;
+async function signIn() {
+  const r = await fetch(`${base}/token/${encodeURIComponent(cfg)}`, { headers: { username: process.env.SYTELINE_USERNAME, password: process.env.SYTELINE_PASSWORD, Accept: 'application/json' } });
+  const text = await r.text();
+  try {
+    token = JSON.parse(text).Token;
+  } catch {
+    token = text.replace(/"/g, '');
+  }
+}
+const api = async (path, init = {}) => {
+  const r = await fetch(`${base}/${path}`, { ...init, headers: { Authorization: token, 'X-Infor-MongooseConfig': cfg, Accept: 'application/json', 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
+  const text = await r.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { status: r.status, text: text.slice(0, 300) };
+  }
+};
+const load = async (ido, props, filter, extra = {}) => {
+  const q = new URLSearchParams({ properties: props, filter, recordCap: '100', ...extra });
+  const b = await api(`load/${ido}?${q}`);
+  return (b.Items ?? []).map((it) => (Array.isArray(it) ? Object.fromEntries(it.map((p) => [p.Name, p.Value])) : it));
+};
+const invokeRaw = (ido, method, params) => api(`invoke/${ido}?method=${method}`, { method: 'POST', body: JSON.stringify(params) });
+const brief2 = (v) => (v && typeof v === 'object' && 'ReturnValue' in v ? { ReturnValue: v.ReturnValue, Message: v.Message ?? undefined, Parameters: v.Parameters } : v);
+const note = (what, value) => {
+  report.cleanup.push({ what, value: brief2(value) });
+  console.error(`[cleanup] ${what}: ${JSON.stringify(brief2(value)).slice(0, 300)}`);
+  save();
+};
+const user = process.env.SYTELINE_DEV_USER || process.env.SYTELINE_USERNAME;
+const siteFormRows = () => load('FormsAndObjects', 'DerObjectName', '', { clm: 'TreeLoadObjects', clmParam: `CONFIG,CONFIG,1,1,1,${FORM},Form,Site`, readOnly: 'true' });
+
+/** Removes every ZZ_MCP test object: undo check-outs, delete source rows and both assembly copies, then the site form. */
+async function removeTestObjects(phase) {
+  const sources = await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`);
+  const asms = await load('IdoCustomAssemblies', 'AssemblyName,DevelopmentFlag,LockBy', `AssemblyName = '${ASM}'`);
+  if (sources.length || asms.length) {
+    for (const f of [...new Set(sources.map((x) => x.FileName))]) note(`${phase}: undo check-out of ${f}`, await invokeRaw('IdoCustomAssemblySources', 'IdoCustomAsmSourceUndoChkOutSp', [ASM, f, user]));
+    note(`${phase}: undo assembly check-out`, await invokeRaw('IdoCustomAssemblies', 'IdoCustomAssemblyUndoCheckOutSp', [ASM, user]));
+    for (const x of await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`)) {
+      note(`${phase}: delete source ${x.FileName} (flag ${x.DevelopmentFlag})`, await invokeRaw('IdoCustomAssemblySources', 'IdoCustomAssemblySourceDeleteSp', [ASM, x.FileName, String(x.DevelopmentFlag), '1']));
+    }
+    for (const flag of ['1', '0']) note(`${phase}: delete assembly copy ${flag}`, await invokeRaw('IdoCustomAssemblies', 'IdoCustomAssemblyDeleteSp', [ASM, flag, '1']));
+    note(`${phase}: assembly rows left`, await load('IdoCustomAssemblies', 'AssemblyName,DevelopmentFlag,LockBy', `AssemblyName = '${ASM}'`));
+    note(`${phase}: assembly source rows left`, await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`));
+  }
+  // The site form: no FormSync delete is known, so try the AppForms IDO for exactly this form name.
+  if ((await siteFormRows()).length) {
+    const info = await api('info/AppForms');
+    const names = (info.Properties ?? info.properties ?? []).map((p) => p.Name ?? p.name).filter(Boolean);
+    note(`${phase}: AppForms properties`, names.slice(0, 60));
+    const nameProp = ['Name', 'FormName'].find((n) => names.includes(n));
+    if (nameProp) {
+      const scopeProps = names.filter((n) => /Scope/i.test(n));
+      const found = await load('AppForms', [nameProp, ...scopeProps].join(','), `${nameProp} = '${FORM}'`);
+      note(`${phase}: AppForms rows for ${FORM}`, found);
+      const mine = found.filter((r) => r[nameProp] === FORM);
+      if (mine.length && mine.length === found.length) {
+        const res = await api('update/AppForms?refresh=false', { method: 'POST', body: JSON.stringify({ IDOName: 'AppForms', RefreshAfterSave: false, Changes: mine.map((r) => ({ Action: 4, ItemId: r._ItemId, UpdateLocking: 0, Properties: [] })) }) });
+        note(`${phase}: delete ${FORM} through AppForms`, res);
+      }
+    }
+    note(`${phase}: site form still there`, (await siteFormRows()).length > 0);
+  }
+}
+
+// Leftovers from an earlier run would make the imports refuse, so remove them first.
+await signIn();
+await removeTestObjects('pre-clean');
 
 const transport = new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/dev/index.js')], cwd: root, env: { ...process.env }, stderr: 'inherit' });
 const client = new Client({ name: 'dev-live-test', version: '1.0.0' });
@@ -131,53 +206,13 @@ try {
     waitSeconds: 120
   }, (d) => `task ${d.taskNumber}: ${d.task?.status} ${d.task?.error ?? ''} ${d.task?.reportOutput ?? ''} ${d.note ?? ''}`);
 
-  // Where forms live, for cleanup: IDOs whose name mentions Form, and their delete methods.
 } finally {
   await client.close().catch(() => undefined);
 }
 
 // Cleanup with direct REST, now that the server's session is gone.
-const base = process.env.SYTELINE_BASE_URL.replace(/\/+$/, '');
-const cfg = process.env.SYTELINE_CONFIG;
-const tokenResponse = await fetch(`${base}/token/${encodeURIComponent(cfg)}`, { headers: { username: process.env.SYTELINE_USERNAME, password: process.env.SYTELINE_PASSWORD, Accept: 'application/json' } });
-const tokenText = await tokenResponse.text();
-let token;
-try {
-  token = JSON.parse(tokenText).Token;
-} catch {
-  token = tokenText.replace(/"/g, '');
-}
-const api = async (path, init = {}) => {
-  const r = await fetch(`${base}/${path}`, { ...init, headers: { Authorization: token, 'X-Infor-MongooseConfig': cfg, Accept: 'application/json', 'Content-Type': 'application/json', ...(init.headers ?? {}) } });
-  const text = await r.text();
-  try {
-    return JSON.parse(text);
-  } catch {
-    return { status: r.status, text: text.slice(0, 300) };
-  }
-};
-const load = async (ido, props, filter) => {
-  const q = new URLSearchParams({ properties: props, filter, recordCap: '100' });
-  const b = await api(`load/${ido}?${q}`);
-  return (b.Items ?? []).map((it) => (Array.isArray(it) ? Object.fromEntries(it.map((p) => [p.Name, p.Value])) : it));
-};
-const invokeRaw = (ido, method, params) => api(`invoke/${ido}?method=${method}`, { method: 'POST', body: JSON.stringify(params) });
-const note = (what, value) => {
-  report.cleanup.push({ what, value });
-  console.error(`[cleanup] ${what}: ${JSON.stringify(value).slice(0, 300)}`);
-  save();
-};
-
-note('delete assembly development copy', await invokeRaw('IdoCustomAssemblies', 'IdoCustomAssemblyDeleteSp', [ASM, '1', '1']));
-note('delete assembly production copy', await invokeRaw('IdoCustomAssemblies', 'IdoCustomAssemblyDeleteSp', [ASM, '0', '1']));
-for (const s of await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`)) {
-  note(`delete leftover source ${s.FileName} (${s.DevelopmentFlag})`, await api('update/IdoCustomAssemblySources', { method: 'POST', body: JSON.stringify({ IDOName: 'IdoCustomAssemblySources', Changes: [{ Action: 4, ItemId: s._ItemId, UpdateLocking: 0, Properties: [] }] }) }));
-}
-note('assembly rows left', await load('IdoCustomAssemblies', 'AssemblyName,DevelopmentFlag', `AssemblyName = '${ASM}'`));
-note('assembly source rows left', await load('IdoCustomAssemblySources', 'AssemblyName,FileName,DevelopmentFlag', `AssemblyName = '${ASM}'`));
-// Form deletion: find the IDOs and methods that can remove a form definition.
-note('form-related IDOs', (await load('IdoCollections', 'CollectionName,ServerName', "CollectionName LIKE '%Form%' AND DevelopmentFlag = 0")).map((r) => `${r.CollectionName} (${r.ServerName})`));
-note('form delete methods', (await load('IdoMethods', 'CollectionName,MethodName', "CollectionName LIKE '%Form%' AND (MethodName LIKE '%Delete%' OR MethodName LIKE '%Remove%') AND DevelopmentFlag = 0")).map((r) => `${r.CollectionName}.${r.MethodName}`));
+await signIn();
+await removeTestObjects('cleanup');
 report.finished = new Date().toISOString();
 report.summary = report.steps.reduce((acc, s) => ({ ...acc, [s.verdict]: (acc[s.verdict] ?? 0) + 1 }), {});
 save();
