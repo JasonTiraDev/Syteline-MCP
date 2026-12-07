@@ -119,6 +119,7 @@ export function registerModTools(server: McpServer, client: SytelineClient, work
         package: folder,
         manifest: manifestPath,
         files: Object.keys(files),
+        idoDocuments: idoFiles.map((d) => ({ file: d.file, idos: d.idos || undefined, propertyClasses: d.propertyClasses || undefined, assemblies: d.assemblies || undefined })),
         counts: counts(plan.items),
         include: included.map((i) => `${i.kind} ${i.name}`),
         review: plan.items.filter((i) => i.decision === 'review').map((i) => `${i.kind} ${i.name}: ${i.reasons.join('; ')}`),

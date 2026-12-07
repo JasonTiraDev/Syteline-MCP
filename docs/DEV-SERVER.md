@@ -23,6 +23,9 @@ All tools start with `sldev_`. Reading tools are always on. Write tools are on o
 | `sldev_sdk_diff` | Upgrade impact between two SDK releases: methods added, removed and changed; optionally which of them a deployed assembly calls | SDK, IdoCustomAssemblySources | |
 | `sldev_import_form` | Import FormSync XML as site forms, refuse to overwrite unless asked (then back up first), mark form metadata dirty, export again and compare | FormsAndObjects 4104, TreeLoadObjects, IdoProjects.SetFormsMetadataDirty | sandbox |
 | `sldev_delete_form` | Delete a site form after exporting it as a backup, then check it is gone. Vendor forms are never touched | FormsAndObjects 4097, TreeLoadObjects | sandbox |
+| `sldev_plan_move` | Everything a form, IDO, extension class, event or task needs: forms it opens, IDOs behind its data sources and calls, strings, validators, menus, property and component classes, global scripts, extension classes, base IDOs, projects, UET classes behind the fields it shows, events and tasks. Each is include, prerequisite (stock, the target must have it) or review, with the reasons | FormsAndObjects 4103, IdoCollections, IdoProperties, IdoMethods, IdoTables, TableClasses, UserClassFlds, Events, EventActions, BGTaskDefinitions | |
+| `sldev_export_mod` | The plan written as one package: `formsync.xml`, `ido-*.xml` (IDOs, property classes, extension classes), `data.json` (UET classes, events, tasks) and `manifest.json` with a SHA-256 per file | as above, IdoCollections.GenerateXml | |
+| `sldev_import_mod` | A package into the sandbox: checksums first, backups of anything it replaces (only with `replace`), IDO XML then FormSync at site scope, caches refreshed, everything read back. `dryRun` shows what it would create and replace. UET classes, events, tasks and SQL come back as steps for a person | IdoCollections.ImportFromXmlString, FormsAndObjects 4104 | sandbox |
 | `sldev_import_idos` | Import native metadata XML for the named IDOs, property classes and assemblies, then read each back | IdoCollections.ImportFromXmlString | sandbox |
 | `sldev_build_assembly` | Replace a source file, check out, BuildFromSource, check in, discard the IDO cache, then read both copies back and say whether production holds the new code | IdoCustomAssemblies, IdoCustomAssemblySources, IdoProjects.DiscardMetadataCache | sandbox |
 | `sldev_refresh_metadata` | Discard the IDO metadata cache (or the farm's), mark form or object metadata dirty | IdoProjects | sandbox |
@@ -39,6 +42,8 @@ Every write tool reads its result back, because SyteLine often reports success w
 **Report.** Build the report form and its method, then `sldev_run_report` with the criteria (copy `TaskParm` from an earlier run with `sldev_task_history`) and read the result. The output path is where TaskMan wrote the PDF on the server; fetching the PDF over REST is not proven.
 
 **Bundles.** Exporting, importing and removing bundles stays in the Developer Workspace (`ue_LabDevBundles`), which already keeps receipts, backups and removal plans. `sldev_bundles` lists bundles and their objects and runs the Workspace's review; it does not repeat the transport.
+
+**Moving a mod.** `sldev_plan_move` from the form (or IDO) the users see, read the include and review lists, `sldev_export_mod`, copy the package folder to the target's work folder, `sldev_import_mod` with `dryRun: true`, then without. Customizations are recognised by site scope, or by a custom prefix (`SYTELINE_DEV_PREFIXES`, default `ue_`). Live-tested 2026-12-07 on JTDEMO_DALS: a real form's mod (2 forms, 2 IDOs, 2 extension classes) planned and exported, and a test form with its string exported, deleted, imported from the package and replaced again.
 
 ## Configuration
 
