@@ -2,6 +2,8 @@
 .env
 .env.local
 .env.*.local
+# ION API credentials (client secret, service account)
+*.ionapi
 
 # Runtime
 node_modules/

@@ -18,6 +18,8 @@ Why the second layer exists even when SyteLine is set up well: whatever the assi
 | **HTTP, `oauth` with `service`**: company single sign-on, one shared SyteLine login | the shared login | single sign-on for an on-premises SyteLine. The profile is the only per-person control |
 | **HTTP, `service`**: an API key and one shared login | the shared login | unattended jobs only |
 
+Any of these can reach SyteLine **directly** (the IDO Request Service, with a SyteLine login) or **through the ION API gateway** (with the `.ionapi` file of an API Gateway authorized app; `SYTELINE_IONAPI_FILE`). Through the gateway, the server's login is the file's service account, which acts as the SyteLine user it is linked to, and per-person `user` sign-in is not available. See the README section [Direct or through the ION API gateway](../README.md#direct-or-through-the-ion-api-gateway).
+
 Rules of thumb:
 
 - **Never sign in as `sa` or another super user** for anything but your own testing. SyteLine then limits nothing, and the server logs a warning.
@@ -87,4 +89,8 @@ Either way, sign-in and password data stays blocked, and SyteLine's own permissi
 | "answered with a redirect" | `SYTELINE_BASE_URL` points at an address that forwards elsewhere | Set it to the final address, ending in `/IDORequestService/ido` |
 | "something that is not JSON" | A proxy, sign-in page or IIS error is in the way | Check the URL and any proxy in front of SyteLine |
 | "Invalid column name" or "Ambiguous column name" on a `*` query | A bug in that SyteLine IDO's metadata, not in this server | Ask for named properties instead of `*` |
+| "Consumer Key is not found" (through the gateway) | `SYTELINE_CONFIG` is not the tenant's Mongoose configuration; the bare tenant ID often isn't | Leave `SYTELINE_CONFIG` unset so the server looks it up, or copy it from Help > About in the SyteLine client |
+| "Service Account not authorized" | The `.ionapi` file has no valid service account | Download it again with Create Service Account on, for an Infor OS user linked to a SyteLine user |
+| "Ambiguous URI empty segment" or a 500 with `//` in the URL | A hand-edited `.ionapi` file or `SYTELINE_BASE_URL` | Use the file as downloaded; the API path is `{iu}/{ti}/CSI/IDORequestService/ido` |
+| "User requires [Read] privilege for ..." | The service account's SyteLine user lacks rights to that IDO | Grant them in SyteLine, or leave it blocked |
 | A role user gets less than expected | Base settings can narrow a single sign-on role's profile but never widen it | Change the role's profile instead |

@@ -1,5 +1,7 @@
 .env
 .env.*
+# ION API credentials (client secret, service account)
+*.ionapi
 src/
 test/
 ReferenceDocs/

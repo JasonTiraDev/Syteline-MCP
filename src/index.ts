@@ -24,12 +24,39 @@ let httpOptions: HttpOptions | undefined;
 try {
   httpOptions = useHttp ? loadHttpOptions(process.env) : undefined;
   config = loadConfig(process.env, { requireCredentials: !httpOptions || usesServiceLogin(httpOptions) });
+  if (config.connection === 'ion' && httpOptions?.auth === 'user') {
+    throw new Error(
+      'SYTELINE_HTTP_AUTH=user signs people in with their SyteLine password, which the ION API gateway does not accept. Through the gateway use service, oauth or passthrough.'
+    );
+  }
 } catch (error) {
   log(`Configuration error: ${error instanceof Error ? error.message : String(error)}`);
   process.exit(1);
 }
 
 const audit = createAuditSink(config.auditLog);
+
+// Through the gateway, the server's own login is the .ionapi file. Sign in now so a bad file fails
+// at startup, and look up the Mongoose configuration name when SYTELINE_CONFIG isn't set.
+let ionClient: SytelineClient | undefined;
+if (config.connection === 'ion' && (!httpOptions || usesServiceLogin(httpOptions))) {
+  ionClient = new SytelineClient(config, globalThis.fetch, { audit });
+  try {
+    if (!config.configName) {
+      config.configName = await ionClient.discoverConfiguration();
+      process.env.SYTELINE_CONFIG = config.configName;
+      log(`Using Mongoose configuration ${config.configName}, the one the gateway lists for tenant ${config.ion?.tenant}`);
+    } else {
+      await ionClient.signIn();
+    }
+  } catch (error) {
+    log(`ION API sign-in failed: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+} else if (config.connection === 'ion' && !config.configName) {
+  log('Configuration error: set SYTELINE_CONFIG when callers bring their own ION API tokens.');
+  process.exit(1);
+}
 const httpWarning = plainHttpWarning(config.baseUrl);
 if (httpWarning) log(httpWarning);
 if (config.policy.hideProperties.patterns.length && config.policy.allowMethods.test('Any.Name') && !config.readOnly) {
@@ -40,7 +67,7 @@ let close: () => Promise<void>;
 
 if (httpOptions) {
   const pool = new ClientPool(config, audit);
-  const serviceClient = usesServiceLogin(httpOptions) ? new SytelineClient(config, globalThis.fetch, { audit }) : undefined;
+  const serviceClient = usesServiceLogin(httpOptions) ? (ionClient ?? new SytelineClient(config, globalThis.fetch, { audit })) : undefined;
   // Each access profile's policy, for oauth mode, where a user's roles pick the profile.
   const profileConfigs = new Map<string, SytelineConfig>();
   const configForProfile = (profile: string) => {
@@ -59,17 +86,23 @@ if (httpOptions) {
   if (httpOptions.auth === 'passthrough') {
     log('Passthrough sign-in sends callers\' tokens to SyteLine unchecked. Run it only behind a gateway that has already authenticated them; SYTELINE_HTTP_AUTH=oauth is the MCP-standard choice.');
   }
-  close = served.close;
+  close = async () => {
+    await served.close();
+    await serviceClient?.signOut();
+  };
   const scheme = httpOptions.tlsCert ? 'https' : 'http';
   log(
-    `${SERVER_NAME} v${SERVER_VERSION} on ${scheme}://${httpOptions.host}:${served.port}${httpOptions.path} (${httpOptions.auth} sign-in${httpOptions.oauth ? ` via ${httpOptions.oauth.issuer}, SyteLine by ${httpOptions.oauth.syteline}` : ''}), ${config.baseUrl} (${config.configName})${policyNote}`
+    `${SERVER_NAME} v${SERVER_VERSION} on ${scheme}://${httpOptions.host}:${served.port}${httpOptions.path} (${httpOptions.auth} sign-in${httpOptions.oauth ? ` via ${httpOptions.oauth.issuer}, SyteLine by ${httpOptions.oauth.syteline}` : ''}), ${config.baseUrl} (${config.configName}${config.connection === 'ion' ? ', via ION API gateway' : ''})${policyNote}`
   );
 } else {
   // One client for the process so every connection shares the cached session token.
-  const client = new SytelineClient(config, globalThis.fetch, { audit });
+  const client = ionClient ?? new SytelineClient(config, globalThis.fetch, { audit });
   const handle = serveStdio(() => createServer(config, { client }));
-  close = () => handle.close();
-  log(`${SERVER_NAME} v${SERVER_VERSION} on stdio, ${config.baseUrl} (${config.configName})${policyNote}`);
+  close = async () => {
+    await handle.close();
+    await client.signOut();
+  };
+  log(`${SERVER_NAME} v${SERVER_VERSION} on stdio, ${config.baseUrl} (${config.configName}${config.connection === 'ion' ? ', via ION API gateway' : ''})${policyNote}`);
 }
 
 const shutdown = async () => {

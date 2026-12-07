@@ -91,6 +91,27 @@ claude mcp add syteline -e SYTELINE_BASE_URL=https://erp.example.com/IDORequestS
 
 Settings can also live in a `.env` file next to `package.json` (see [.env.example](.env.example)).
 
+### Direct or through the ION API gateway
+
+The server reaches SyteLine one of two ways, chosen with `SYTELINE_CONNECTION`:
+
+- **`direct`** (the default): the IDO Request Service itself (`SYTELINE_BASE_URL`), signing in as a SyteLine user with `SYTELINE_USERNAME` and `SYTELINE_PASSWORD`. Usual for on-premises SyteLine.
+- **`ion`**: through the Infor ION API gateway, with the `.ionapi` file of an API Gateway authorized app. Usual for CloudSuite. Setting `SYTELINE_IONAPI_FILE` picks this mode on its own.
+
+```bash
+SYTELINE_IONAPI_FILE=/secure/path/syteline-mcp.ionapi   # chmod 600; never commit it (*.ionapi is gitignored)
+SYTELINE_CONFIG=ACME_PRD_DALS                           # optional: looked up from the tenant if unset
+```
+
+In `ion` mode the server:
+
+- builds the API address from the file: `{iu}/{ti}/CSI/IDORequestService/ido` (`SYTELINE_BASE_URL` overrides it);
+- gets an OAuth 2.0 token from `pu` + `ot`. With a service account in the file (`saak`/`sask`, from **Create Service Account** when downloading) it uses the password grant Infor documents for backend-service apps; without one, client credentials;
+- sends `Authorization: Bearer <token>` and `X-Infor-MongooseConfig` on every call, renews the token a minute before `expires_in` (with the refresh token when one was issued), gets a new one once on a 401, and revokes it at `pu` + `or` on shutdown;
+- with no `SYTELINE_CONFIG`, asks the gateway for the tenant's configuration (`configurations?configGroup=<ti>`). The configuration is often the tenant ID plus a site suffix, and the bare tenant ID gives "Consumer Key is not found."
+
+To make the file: in Infor OS, API Gateway > Authorized Apps, add a **Backend Service** app, then **Download Credentials** with **Create Service Account** on, for an Infor OS user linked to the SyteLine user whose rights the assistant should have. `SYTELINE_IONAPI_JSON` takes the file's contents instead of a path, for containers and secret stores. HTTP `user` sign-in is not available through the gateway (it needs a SyteLine password); `service`, `oauth` and `passthrough` are.
+
 ### Shared server for a team (Streamable HTTP)
 
 Run one server; every user connects to `https://<host>/mcp` and signs in as themselves.
@@ -170,7 +191,9 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | Variable | Default | Notes |
 |---|---|---|
 | `SYTELINE_BASE_URL` | required | e.g. `https://erp.example.com/IDORequestService/ido`. Must be `https://` or `http://`, with no login in it. Plain `http://` on-prem works, but the server logs a warning at startup unless the host is this machine, because the password and token travel unencrypted (`BASE_URL` also accepted) |
-| `SYTELINE_CONFIG` | `SL_PROD` | Mongoose configuration name |
+| `SYTELINE_CONNECTION` | `direct` | `direct` or `ion` (through the ION API gateway). `ion` when `SYTELINE_IONAPI_FILE` is set. See [Direct or through the ION API gateway](#direct-or-through-the-ion-api-gateway) |
+| `SYTELINE_IONAPI_FILE` | | path to the `.ionapi` file, for `ion` mode. Or `SYTELINE_IONAPI_JSON` with its contents |
+| `SYTELINE_CONFIG` | `SL_PROD` | Mongoose configuration name. In `ion` mode, looked up from the tenant when unset |
 | `SYTELINE_USERNAME`, `SYTELINE_PASSWORD` | | stdio and `service` mode. Or `SYTELINE_TOKEN` for a pre-issued token |
 | `SYTELINE_PROFILE` | `read-only` | `read-only`, `customer-service`, `planner`, `full` (see below). Writes need one of the last three. Add `+personal` (e.g. `full+personal`) to allow personal and bank data for this profile |
 | `SYTELINE_READ_ONLY` | `false` | `true` hides every write tool, whatever the profile |
@@ -190,7 +213,7 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
 | `SYTELINE_TIMEOUT_SECONDS` | `60` | per request |
 | `SYTELINE_MAX_DOWNLOAD_MB` | `10` | largest file download |
-| `SYTELINE_AUTH_SCHEME` | none | prefix for the `Authorization` header, if a gateway needs one |
+| `SYTELINE_AUTH_SCHEME` | none (`Bearer` in `ion` mode) | prefix for the `Authorization` header, if a gateway needs one |
 | `SYTELINE_TRANSPORT` | `stdio` | `http` (same as `--http`) |
 | `SYTELINE_HTTP_HOST`, `SYTELINE_HTTP_PORT`, `SYTELINE_HTTP_PATH` | `127.0.0.1`, `3000`, `/mcp` | |
 | `SYTELINE_HTTP_AUTH` | `user` | `user`, `passthrough`, `service`, `oauth` |
