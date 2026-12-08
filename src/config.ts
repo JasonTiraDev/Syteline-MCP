@@ -90,7 +90,22 @@ export interface LoadConfigOptions {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, options: LoadConfigOptions = {}): SytelineConfig {
   const connection = connectionFromEnv(env);
   const ion = connection === 'ion' ? loadIonApi(env) : undefined;
-  const baseUrl = env.SYTELINE_BASE_URL || env.BASE_URL || (ion ? `${ion.gatewayUrl}/${encodeURIComponent(ion.tenant)}/CSI/IDORequestService/ido` : undefined);
+  // Through the gateway the .ionapi file names the server. SYTELINE_BASE_URL may change the path on the
+  // gateway host (e.g. /SL/ instead of /CSI/), but a URL for another host (often a direct setup left in the
+  // same .env) would send the ION token to the wrong server, so it is ignored.
+  const given = env.SYTELINE_BASE_URL || env.BASE_URL;
+  const sameHost = (url: string | undefined, host: string) => {
+    try {
+      return Boolean(url) && new URL(url!).host === new URL(host).host;
+    } catch {
+      return false;
+    }
+  };
+  const baseUrl = ion
+    ? sameHost(given, ion.gatewayUrl)
+      ? given
+      : `${ion.gatewayUrl}/${encodeURIComponent(ion.tenant)}/CSI/IDORequestService/ido`
+    : given;
   if (!baseUrl) {
     throw new Error(
       'SYTELINE_BASE_URL is not set. Point it at your IDORequestService, e.g. https://erp.example.com/IDORequestService/ido'
