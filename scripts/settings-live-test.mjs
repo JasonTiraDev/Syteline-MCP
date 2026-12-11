@@ -33,7 +33,17 @@ const check = (ok, label, detail = '') => {
   if (!ok) failures++;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `: ${detail}` : ''}`);
 };
-const clean = (s) => (secret ? String(s).split(secret).join('***') : String(s));
+// Mask the password in output, unless it is so short (or equal to the user name) that masking would mangle ordinary words.
+const maskable = secret && secret.length >= 6 && secret !== envFile.SYTELINE_USERNAME;
+const clean = (s) => (maskable ? String(s).split(secret).join('***') : String(s));
+/** Whether any value in the answer, other than the user name, is the password. */
+const leaks = (value, key = '') => {
+  if (!secret) return false;
+  if (typeof value === 'string') return key !== 'username' && (value === secret || (maskable && value.includes(secret)));
+  if (Array.isArray(value)) return value.some((v) => leaks(v));
+  if (value && typeof value === 'object') return Object.entries(value).some(([k, v]) => leaks(v, k));
+  return false;
+};
 
 const client = new Client({ name: 'settings-live-test', version: '1' });
 await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(root, 'dist/index.js')], env, stderr: 'ignore' }));
@@ -43,7 +53,7 @@ const text = (r) => r.content?.map((c) => c.text ?? '').join('\n') ?? '';
 const probe = async () => {
   const r = dev
     ? await client.callTool({ name: 'sldev_find_idos', arguments: { name: 'SLParms', limit: 1 } })
-    : await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLParms', properties: 'Site', recordCap: 1 } });
+    : await client.callTool({ name: 'syteline_load_collection', arguments: { ido: 'SLParms', properties: ['Site'], recordCap: 1 } });
   return { error: Boolean(r.isError), text: text(r).slice(0, 200) };
 };
 
@@ -57,9 +67,9 @@ const origin = new URL(url).origin;
 const token = new URL(url).searchParams.get('t');
 const api = async (path, body) => {
   const res = await fetch(`${origin}${path}`, body === undefined ? { headers: { 'X-Settings-Token': token } } : { method: 'POST', headers: { 'X-Settings-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const raw = await res.text();
-  if (secret && raw.includes(secret)) check(false, `${path} leaked the password`);
-  return JSON.parse(raw);
+  const data = JSON.parse(await res.text());
+  if (leaks(data)) check(false, `${path} leaked the password`);
+  return data;
 };
 
 const state = await api('/api/state');
