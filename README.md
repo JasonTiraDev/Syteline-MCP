@@ -31,6 +31,7 @@ An [MCP](https://modelcontextprotocol.io) server that lets AI assistants answer 
 | `syteline_upload_document` | Attach a document to a row | write |
 | `syteline_upload_file` | Replace a binary property | write |
 | `syteline_submit_background_task` | Queue a report or utility on the task server (`SLJobQueues.BGTaskSubmitSp`) and return its task number | write |
+| `syteline_settings` | Open the local settings page to change the connection (stdio only; see [Settings page](#settings-page-change-the-connection-without-editing-env)) | local |
 
 **Your own methods as tools.** List extension class or stored-procedure methods in a tool registry (a JSON file in `SYTELINE_TOOLS_FILE`, an IDO such as `ue_McpTools` in `SYTELINE_TOOLS_IDO`, or both) and each becomes a typed tool, named as you choose, e.g. `ue_release_credit_hold`. See [Your own methods as tools](#your-own-methods-as-tools).
 
@@ -51,7 +52,17 @@ Pick one. All need a SyteLine IDO Request Service URL (ends in `/IDORequestServi
 
 ### Claude Desktop, one click
 
-Download `syteline-mcp-server.mcpb` from the latest [GitHub release](https://github.com/JasonTiraDev/Syteline-MCP/releases) once one is published, or build it yourself with `npm run bundle` from a source checkout (below). Open the file to install it. Claude Desktop asks for the URL, configuration, your SyteLine login (the password goes to your system keychain), a profile (default `read-only`) and whether to approve every change (default on).
+Download `syteline-mcp-server.mcpb` from the latest [GitHub release](https://github.com/JasonTiraDev/Syteline-MCP/releases) once one is published, or build it yourself with `npm run bundle` from a source checkout (below). Open the file to install it. Claude Desktop asks for the URL, configuration, your SyteLine login (the password goes to your system keychain), a profile (default `read-only`) and whether to approve every change (default on). The connection fields are optional: leave them empty and the settings page below opens the first time the server starts.
+
+### Settings page: change the connection without editing .env
+
+With a local (stdio) install, the server has a small settings page that only this computer can open. Ask Claude for "SyteLine settings" (the `syteline_settings` tool) and it opens in your browser. It also opens by itself when the server starts with no working connection. To set up before adding the server to Claude, run `node dist/index.js --settings`.
+
+- Type or paste the URL, configuration, user and password, or paste the `SYTELINE_` lines from a .env file. For the ION API gateway, drop the `.ionapi` file on the page (or paste its contents).
+- **Test connection** signs in and changes nothing. **Save and apply** signs in first and saves only if that works. Then the running server switches to the new connection by itself: no restart, and Claude is told the tool list changed. If the sign-in fails, the old connection keeps working.
+- Saved settings go to `~/.syteline-mcp/connection.json` (`%APPDATA%\syteline-mcp` on Windows), with a dropped `.ionapi` file next to it as `default.ionapi`, both readable only by you. They take precedence over `.env` and the extension's settings. **Forget saved connection** goes back to those.
+- The page never shows a saved password or secret. It listens on 127.0.0.1 only, behind a random link that changes each time the server starts, and it refuses other host names and other sites' requests. A saved password is only reused for the same user on the same server, so changing the URL can't send it somewhere else.
+- `SYTELINE_SETTINGS_UI=false` turns the page and the tool off, for a managed install where the connection must stay as configured. The page isn't offered in HTTP (team) mode, where the connection belongs to whoever runs the server.
 
 ### Any MCP client, local (stdio)
 
@@ -214,6 +225,10 @@ SyteLine allows one session per user, and a session answers one request at a tim
 | `SYTELINE_AUDIT_LOG` | off | a file path (created mode 600) or `stderr` |
 | `SYTELINE_DEFAULT_RECORD_CAP`, `SYTELINE_MAX_RECORD_CAP` | `100`, `1000` | rows per query |
 | `SYTELINE_TOKEN_TTL_MINUTES` | `20` | session refresh interval |
+| `SYTELINE_SETTINGS_UI` | `true` | `false` turns off the settings page and `syteline_settings` (stdio only) |
+| `SYTELINE_SETTINGS_DIR` | `~/.syteline-mcp` | where the settings page saves the connection |
+| `SYTELINE_SETTINGS_PORT` | random | fixed port for the settings page (still 127.0.0.1 only) |
+| `SYTELINE_SETTINGS_OPEN` | `true` | `false`: don't open the browser when there's no working connection (the link is still in the log) |
 | `SYTELINE_TIMEOUT_SECONDS` | `60` | per request |
 | `SYTELINE_MAX_DOWNLOAD_MB` | `10` | largest file download |
 | `SYTELINE_AUTH_SCHEME` | none (`Bearer` in `ion` mode) | prefix for the `Authorization` header, if a gateway needs one |
