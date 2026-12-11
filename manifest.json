@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "syteline-mcp-server",
   "display_name": "SyteLine ERP",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "Ask Infor SyteLine / CloudSuite Industrial about orders, stock and late lines, and update it, through the Mongoose IDO REST API.",
-  "long_description": "Connects Claude to SyteLine (CloudSuite Industrial) through the Mongoose IDO REST API. Business tools answer common questions in one call (order status, stock and availability with an earliest-promise date, late orders); generic tools query and update any IDO, call methods, fire events and handle attached documents. Signs in as your own SyteLine user, so SyteLine's permissions apply. Optional read-only mode, role profiles, write approval and an audit log.",
+  "long_description": "Connects Claude to SyteLine (CloudSuite Industrial) through the Mongoose IDO REST API. Business tools answer common questions in one call (order status, stock and availability with an earliest-promise date, late orders); generic tools query and update any IDO, call methods, fire events and handle attached documents. Signs in as your own SyteLine user, so SyteLine's permissions apply. Optional read-only mode, role profiles, write approval and an audit log. A local settings page (ask Claude for \"SyteLine settings\") changes the connection while it runs: type or paste the values, or drop a .ionapi file for the ION API gateway.",
   "author": { "name": "Jason Tira", "url": "https://github.com/JasonTiraDev" },
   "repository": { "type": "git", "url": "https://github.com/JasonTiraDev/Syteline-MCP" },
   "homepage": "https://github.com/JasonTiraDev/Syteline-MCP",
@@ -61,17 +61,17 @@
     "base_url": {
       "type": "string",
       "title": "IDO Request Service URL",
-      "description": "Ends in /IDORequestService/ido, e.g. https://erp.example.com/IDORequestService/ido",
-      "required": true
+      "description": "Ends in /IDORequestService/ido. Optional: leave the connection fields empty and a settings page opens, where you can also drop a .ionapi file.",
+      "required": false
     },
     "config": {
       "type": "string",
       "title": "Configuration",
       "description": "Mongoose configuration (site), e.g. SL_PROD",
-      "required": true
+      "required": false
     },
-    "username": { "type": "string", "title": "SyteLine user", "description": "Your own SyteLine login; its permissions apply.", "required": true },
-    "password": { "type": "string", "title": "Password", "description": "Stored in your system keychain.", "sensitive": true, "required": true },
+    "username": { "type": "string", "title": "SyteLine user", "description": "Your own SyteLine login; its permissions apply.", "required": false },
+    "password": { "type": "string", "title": "Password", "description": "Stored in your system keychain.", "sensitive": true, "required": false },
     "profile": {
       "type": "string",
       "title": "Profile",

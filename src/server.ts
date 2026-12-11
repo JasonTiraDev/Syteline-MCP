@@ -13,7 +13,7 @@ import { registerPrompts } from './prompts.js';
 import { discoveredTools, registerDiscoveredTools } from './discovered.js';
 
 export const SERVER_NAME = 'syteline-mcp-server';
-export const SERVER_VERSION = '2.9.0';
+export const SERVER_VERSION = '2.10.0';
 
 // A small ledger-and-gear mark, inline so the server needs no hosting for its icon.
 const ICON_SVG =
@@ -45,8 +45,13 @@ export interface CreateServerOptions {
   client?: SytelineClient;
 }
 
-export function createServer(config: SytelineConfig, options: CreateServerOptions = {}): McpServer {
-  const client = options.client ?? new SytelineClient(config);
+/** Something registered on the server that can be taken off again (a tool, resource or prompt). */
+export interface Removable {
+  remove(): void;
+}
+
+/** The server's identity and instructions, without any tools yet. */
+export function createBareServer(config: SytelineConfig | undefined, extraInstructions: string[] = []): McpServer {
   const server = new McpServer(
     {
       name: SERVER_NAME,
@@ -57,19 +62,57 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
       icons: [ICON]
     },
     {
-      capabilities: { tools: {}, resources: {}, prompts: {}, completions: {} },
+      capabilities: { tools: { listChanged: true }, resources: { listChanged: true }, prompts: { listChanged: true }, completions: {} },
       instructions: [
         INSTRUCTIONS,
-        config.readOnly ? 'This server is in read-only mode; tools that change data are not available.' : '',
-        config.policy.summary
+        config?.readOnly ? 'This server is in read-only mode; tools that change data are not available.' : '',
+        config?.policy.summary
           ? `An access policy limits what you can use (${config.policy.summary}). A refusal from it is final; tell the user rather than working around it.`
-          : ''
+          : '',
+        ...extraInstructions
       ]
         .filter(Boolean)
         .join('\n\n')
     }
   );
+  // Tools, resources and prompt handlers are set up by the capabilities above. Completions are
+  // otherwise set up on the first completable resource, which after a connection switch comes too
+  // late (capabilities can't change once connected), so set them up now.
+  (server as unknown as { setCompletionRequestHandler?: () => void }).setCompletionRequestHandler?.();
+  return server;
+}
 
+export function createServer(config: SytelineConfig, options: CreateServerOptions = {}): McpServer {
+  const client = options.client ?? new SytelineClient(config);
+  const server = createBareServer(config);
+  registerAll(server, config, client);
+  return server;
+}
+
+/**
+ * Registers every SyteLine tool, resource and prompt for this connection, and returns handles to
+ * take them all off again: how the settings page switches a running server to a new connection.
+ */
+export function registerAll(server: McpServer, config: SytelineConfig, client: SytelineClient): Removable[] {
+  const handles: Removable[] = [];
+  const recording = new Proxy(server, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value === 'function' && (prop === 'registerTool' || prop === 'registerResource' || prop === 'registerPrompt')) {
+        return (...args: unknown[]) => {
+          const handle = (value as (...a: unknown[]) => Removable).apply(target, args);
+          handles.push(handle);
+          return handle;
+        };
+      }
+      return typeof value === 'function' ? value.bind(target) : value;
+    }
+  });
+  registerOn(recording, config, client);
+  return handles;
+}
+
+function registerOn(server: McpServer, config: SytelineConfig, client: SytelineClient): void {
   registerReadTools(server, client);
   registerBusinessTools(server, client);
   registerOperationsTools(server, client);
@@ -80,6 +123,4 @@ export function createServer(config: SytelineConfig, options: CreateServerOption
   registerDiscoveredTools(server, client, discoveredTools());
   registerResources(server, client);
   registerPrompts(server, client);
-
-  return server;
 }
