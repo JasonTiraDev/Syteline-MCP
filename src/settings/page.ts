@@ -160,10 +160,11 @@ function takeEnv(text) {
   }
   show(n ? { ok: true, message: 'Filled in ' + n + ' value' + (n > 1 ? 's' : '') + '. Check them, then Test or Save.' } : { ok: false, message: 'Found no SYTELINE_ settings in that text.' });
 }
-async function run(btn, fn) {
+// Test leaves the form as typed; Save and Remove reload it from the server, then show the result.
+async function run(btn, fn, reload) {
   for (const b of document.querySelectorAll('.btn')) b.disabled = true;
   const label = btn.textContent; btn.textContent = 'Working…';
-  try { const r = await fn(); show(r); if (r.ok) await load(r.name ?? (current && current.name)); } finally { btn.textContent = label; for (const b of document.querySelectorAll('.btn')) b.disabled = false; }
+  try { const r = await fn(); if (r.ok && reload) await load(r.name ?? (current && current.name)); show(r); } finally { btn.textContent = label; for (const b of document.querySelectorAll('.btn')) b.disabled = false; }
 }
 async function load(select) {
   state = await api('/api/state');
@@ -184,9 +185,9 @@ document.addEventListener('dragover', (e) => e.preventDefault());
 document.addEventListener('drop', async (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) takeIon(await f.text()); });
 $('pastetoggle').onclick = () => $('pastebox').classList.toggle('hide');
 $('pasteuse').onclick = () => { const t = $('paste').value.trim(); if (!t) return; if (t.startsWith('{')) takeIon(t); else takeEnv(t); $('paste').value = ''; };
-$('test').onclick = () => run($('test'), () => api('/api/test', { spec: spec(), previousName: current && current.saved ? current.name : undefined }));
-$('save').onclick = () => run($('save'), async () => { const s = spec(); const r = await api('/api/save', { spec: s, previousName: current && current.saved ? current.name : undefined }); r.name = s.name; return r; });
-$('remove').onclick = () => { if (current && confirm('${o.multi ? 'Remove the connection ' : 'Forget the saved connection '}' + (MULTI ? current.name : '') + '?')) run($('remove'), () => api('/api/remove', { name: current.name })); };
+$('test').onclick = () => run($('test'), () => api('/api/test', { spec: spec(), previousName: current && current.saved ? current.name : undefined }), false);
+$('save').onclick = () => run($('save'), async () => { const s = spec(); const r = await api('/api/save', { spec: s, previousName: current && current.saved ? current.name : undefined }); r.name = s.name; return r; }, true);
+$('remove').onclick = () => { if (current && confirm('${o.multi ? 'Remove the connection ' : 'Forget the saved connection '}' + (MULTI ? current.name : '') + '?')) run($('remove'), () => api('/api/remove', { name: current.name }), true); };
 if (MULTI) $('add').onclick = () => fill(null);
 load();
 })();
