@@ -1,5 +1,6 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, statSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,8 @@ import { StdioRuntime, SETTINGS_TOOL } from '../src/settings/runtime.js';
 import { connectionEnv, mergeWithSaved, persistSpec } from '../src/settings/store.js';
 import { startSettingsServer } from '../src/settings/web.js';
 
+// A fresh random password each run: the fake SyteLine accepts only this one.
+const PW = randomUUID();
 const A = 'https://a.example.com/IDORequestService/ido';
 const B = 'https://b.example.com/IDORequestService/ido';
 const ION = JSON.stringify({
@@ -26,14 +29,14 @@ const ION = JSON.stringify({
   sask: 'sa-secret-not-real'
 });
 
-/** A fake SyteLine: user "good" with password "pw-ok" signs in to any configuration on host a or b. */
+/** A fake SyteLine: user "good" with password PW signs in to any configuration on host a or b. */
 function fakeFetch(seen: string[] = []): typeof fetch {
   return async (input, init = {}) => {
     const url = new URL(String(input));
     seen.push(`${url.host}${url.pathname}`);
     const h = (init.headers ?? {}) as Record<string, string>;
     if (url.pathname.includes('/token/')) {
-      const ok = h.username === 'good' && h.password === 'pw-ok';
+      const ok = h.username === 'good' && h.password === PW;
       return new Response(JSON.stringify(ok ? { Success: true, Token: 'T' } : { Success: false, Message: 'Invalid login' }), { status: 200, headers: { 'content-type': 'application/json' } });
     }
     if (url.pathname.endsWith('/token.oauth2')) return new Response(JSON.stringify({ access_token: 'ion-token', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -44,8 +47,8 @@ function fakeFetch(seen: string[] = []): typeof fetch {
 
 describe('settings store', () => {
   it('keeps a saved password only for the same user on the same server', () => {
-    const saved = { name: 'default', baseUrl: A, username: 'good', password: 'pw-ok' };
-    assert.equal(mergeWithSaved({ name: 'default', baseUrl: A, username: 'good' }, saved).password, 'pw-ok');
+    const saved = { name: 'default', baseUrl: A, username: 'good', password: PW };
+    assert.equal(mergeWithSaved({ name: 'default', baseUrl: A, username: 'good' }, saved).password, PW);
     assert.equal(mergeWithSaved({ name: 'default', baseUrl: B, username: 'good' }, saved).password, undefined, 'another host must not get the saved password');
     assert.equal(mergeWithSaved({ name: 'default', baseUrl: A, username: 'other' }, saved).password, undefined);
     assert.equal(mergeWithSaved({ name: 'default', baseUrl: A, username: 'good', password: 'new' }, saved).password, 'new');
@@ -86,7 +89,7 @@ describe('settings page server', () => {
 
   before(async () => {
     dir = mkdtempSync(path.join(tmpdir(), 'slset-'));
-    runtime = new StdioRuntime({ SYTELINE_SETTINGS_DIR: dir, SYTELINE_SETTINGS_OPEN: 'false', SYTELINE_BASE_URL: A, SYTELINE_CONFIG: 'CFG', SYTELINE_USERNAME: 'good', SYTELINE_PASSWORD: 'pw-ok' }, fakeFetch());
+    runtime = new StdioRuntime({ SYTELINE_SETTINGS_DIR: dir, SYTELINE_SETTINGS_OPEN: 'false', SYTELINE_BASE_URL: A, SYTELINE_CONFIG: 'CFG', SYTELINE_USERNAME: 'good', SYTELINE_PASSWORD: PW }, fakeFetch());
     await runtime.start();
     url = await runtime.openPage(false);
     origin = new URL(url).origin;
@@ -125,7 +128,7 @@ describe('settings page server', () => {
   it('shows the current connection but never the password', async () => {
     const res = await api('/api/state');
     const text = await res.text();
-    assert.ok(!text.includes('pw-ok'));
+    assert.ok(!text.includes(PW));
     const state = JSON.parse(text);
     assert.equal(state.connections[0].hasPassword, true);
     assert.equal(state.connections[0].baseUrl, A);
@@ -149,7 +152,7 @@ describe('settings page server', () => {
     const bad = await (await api('/api/save', { spec: { name: 'default', connection: 'direct', baseUrl: B, config: 'NEW', username: 'good', password: 'nope' } })).json();
     assert.equal(bad.ok, false);
     assert.equal(existsSync(path.join(dir, 'connection.json')), false);
-    const good = await (await api('/api/save', { spec: { name: 'default', connection: 'direct', baseUrl: B, config: 'NEW', username: 'good', password: 'pw-ok' } })).json();
+    const good = await (await api('/api/save', { spec: { name: 'default', connection: 'direct', baseUrl: B, config: 'NEW', username: 'good', password: PW } })).json();
     assert.equal(good.ok, true, good.message);
     const file = path.join(dir, 'connection.json');
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
